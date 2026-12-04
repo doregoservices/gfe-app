@@ -106,3 +106,6 @@ Chaque modification est enregistrée dans `parametres_historique` (visible par l
 Les bulletins déjà générés ne sont pas recalculés : il faut relancer la génération du mois.
 
 Test : `tests/pglite/test_parametres_027.mjs` (droits, historique, comptes, prorata).
+
+
+État : migration 0027 appliquée sur le projet Supabase `ewcxndlelagtrlshadlj` (nom : KOUYATE-SHOP). Vérifiée : 8 comptes de paie, base de jours = 30, droits et déclencheurs en place.
