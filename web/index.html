@@ -240,7 +240,8 @@ async function afficherEspace(session){
   const liste = $("liste"); liste.innerHTML = "";
   const entreprises = await entreprisesAvecStock();
   if (!entreprises.length) { liste.innerHTML = "<li>Aucune entreprise rattachée à votre compte.</li>"; return; }
-  if (entreprises.length === 1) { location.replace("saisie.html?e=" + encodeURIComponent(entreprises[0].id)); return; }
+  // Client : saisie directe de la première entreprise (ordre alphabétique) ; la saisie propose les autres
+  location.replace("saisie.html?e=" + encodeURIComponent(entreprises[0].id)); return;
   for (const e of entreprises){
     const li = document.createElement("li"); li.appendChild(lienSaisie(e)); liste.appendChild(li);
   }

@@ -9,7 +9,7 @@
 <header class="bandeau">
   <img src="charte/logo_banniere.png" alt="GFE" onerror="this.style.display='none'">
   <div class="titre" id="titre">SAISIE</div>
-  <div class="droite"><span id="qui"></span><a class="bouton" id="retour" href="gestion.html" style="display:none">← Retour GESTION</a><a class="bouton" id="lienOps" href="operations.html">Opérations</a><button id="deco">Déconnexion</button></div>
+  <div class="droite"><span id="qui"></span><select id="changerEnt" style="display:none"></select><a class="bouton" id="retour" href="gestion.html" style="display:none">← Retour GESTION</a><a class="bouton" id="lienOps" href="operations.html">Opérations</a><button id="deco">Déconnexion</button></div>
 </header>
 <main id="principal"><p class="petit">Chargement…</p></main>
 <script type="module">
@@ -44,6 +44,17 @@ async function demarrer() {
   // Un comptable qui ouvre ce module depuis GESTION voit l'interface client de son entreprise
   const estComptable = profil[0] && ["comptable","chef_comptable","chef_cabinet"].includes(profil[0].role) && (cible.comptable_id === data.session.user.id || ["chef_comptable","chef_cabinet"].includes(profil[0].role));
   if (estComptable) { ETAT.vue = "comptable"; $("retour").style.display = "inline-block"; $("retour").href = "gestion.html?e=" + cible.id; }
+  else {
+    // Client : pas d'accès à Opérations ; sélecteur si plusieurs entreprises
+    $("lienOps").style.display = "none";
+    if (ents.length > 1) {
+      const sel = $("changerEnt");
+      sel.innerHTML = ents.map((e) => `<option value="${esc(e.id)}">${esc(e.nom)}</option>`).join("");
+      sel.value = cible.id;
+      sel.style.display = "inline-block";
+      sel.onchange = () => { location.search = "?e=" + encodeURIComponent(sel.value); };
+    }
+  }
   // Module Stock requis : sans lui, l'interface de saisie n'est pas ouverte
   const mods = await lireTout("modules_actifs", { filtre: (q) => q.eq("entreprise_id", cible.id) });
   if (!mods.some((m) => m.module === "stock" && m.actif)) {
