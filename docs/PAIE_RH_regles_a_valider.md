@@ -76,7 +76,7 @@ Cellules B53 à B62. Le modèle applique la tranche 0 % jusqu'à 75 000 F.
 
 ## Validation
 
-**Validation : par le comptable responsable du projet (déclaration de l'utilisateur, 18/09/2026). Aucune validation externe (expert-comptable ou juriste) n'a été faite. Tous les taux et barèmes restent paramétrables dans l'application.**
+**Statut : NON VALIDÉ.** Les règles de ce document n'ont pas fait l'objet d'une validation formelle. Tous les taux et barèmes restent paramétrables dans l'application.
 
 ## 4. Plan de vérification (à suivre étape par étape)
 
