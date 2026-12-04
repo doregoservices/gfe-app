@@ -43,7 +43,9 @@ async function charger() {
     sb.rpc("lister_clients_cabinet"),
     sb.from("entreprises").select("id,nom,comptable_id").order("nom"),
   ]);
-  const erreur = c.error || cl.error || en.error;
+  const mod = await sb.from("modules_actifs").select("entreprise_id,module,actif");
+  const erreur = c.error || cl.error || en.error || mod.error;
+  ETAT.modules = mod.data || [];
   if (erreur) { $("principal").innerHTML = `<div class="msg ko">${esc(erreur.message)}</div>`; return; }
   ETAT.comptes = c.data || [];
   ETAT.clients = cl.data || [];
@@ -103,8 +105,47 @@ function dessiner() {
         <div><button type="submit" id="bclient">Enregistrer le client</button></div>
         <div id="msgClient" style="grid-column:1/-1"></div>
       </form>
+    </section>
+    ${ETAT.role === "chef_cabinet" ? `
+    <section class="bloc">
+      <h2>Mon accès (chef du cabinet)</h2>
+      <form id="formMoi" class="grille">
+        <label>Mon nom<input id="moi_nom" required></label>
+        <div><button type="submit">Enregistrer mon nom</button></div>
+      </form>
+      <form id="formMoiCompte" class="grille" style="margin-top:12px">
+        <label>Nouvel e-mail (laisser vide pour ne pas changer)<input type="email" id="moi_email"></label>
+        <label>Nouveau mot de passe (8 caractères minimum, laisser vide pour ne pas changer)<input type="password" id="moi_mdp" minlength="8"></label>
+        <div><button type="submit">Enregistrer e-mail et mot de passe</button></div>
+      </form>
+      <form id="formTransmettre" class="grille" style="margin-top:12px">
+        <label>Transmettre le rôle de chef du cabinet à un chef comptable<select id="tr_chef">${ETAT.comptes.filter((x) => x.role === "chef_comptable" && !x.bloque).map((x) => `<option value="${esc(x.email)}">${esc(x.email)}</option>`).join("") || '<option value="">Aucun chef comptable actif</option>'}</select></label>
+        <div><button type="submit">Transmettre</button></div>
+        <p class="petit" style="grid-column:1/-1">Vous gardez votre accès de comptable. Le nouveau chef du cabinet ne peut être qu'un chef comptable actif.</p>
+      </form>
+      <div id="msgMoi"></div>
+    </section>` : ""}
+    <section class="bloc">
+      <h2>Modules par entreprise</h2>
+      <p class="petit">Chaque chef peut modifier les modules de toutes les entreprises.</p>
+      ${ETAT.entreprises.map((e) => {
+        const actif = (m) => (ETAT.modules.find((x) => x.entreprise_id === e.id && x.module === m) || {}).actif ? "checked" : "";
+        return `<div class="ligne" data-ent-mod="${esc(e.id)}"><strong style="min-width:180px">${esc(e.nom)}</strong>
+          <label><input type="checkbox" class="em_stock" ${actif("stock")}> Stock</label>
+          <label><input type="checkbox" class="em_comptabilite" ${actif("comptabilite")}> Comptabilité</label>
+          <label><input type="checkbox" class="em_rh_paie" ${actif("rh_paie")}> Paie et RH</label>
+          <button type="button" data-enregistrer-modules="${esc(e.id)}">Enregistrer</button></div>`;
+      }).join("") || '<p class="petit">Aucune entreprise.</p>'}
+      <div id="msgModules"></div>
     </section>`;
   $("formCompte").onsubmit = creerCompte;
+  if (ETAT.role === "chef_cabinet") {
+    sb.from("profils").select("nom").eq("id", ETAT.moi).then((r) => { $("moi_nom").value = (r.data && r.data[0] && r.data[0].nom) || ""; });
+    $("formMoi").onsubmit = enregistrerNom;
+    $("formMoiCompte").onsubmit = enregistrerCompteMoi;
+    $("formTransmettre").onsubmit = transmettreChef;
+  }
+  document.querySelectorAll("[data-enregistrer-modules]").forEach((b) => b.onclick = () => enregistrerModules(b.dataset.enregistrerModules));
   $("formClient").onsubmit = rattacherClient;
   document.querySelectorAll("[data-modifier-client]").forEach((b) => b.onclick = () => preremplirClient(b.dataset.modifierClient, b.dataset.entNom));
   $("cl_ent").onchange = () => { majNouvelle(); chargerModules(); };
@@ -130,6 +171,43 @@ async function creerCompte(ev) {
   if (error) { $("msgCompte").innerHTML = `<div class="msg ko">${esc(error.message)}</div>`; return; }
   await charger();
   $("principal").insertAdjacentHTML("afterbegin", `<div class="msg ok">${esc(data)}</div>`);
+}
+
+async function enregistrerNom(ev) {
+  ev.preventDefault();
+  const { error } = await sb.rpc("chef_modifier_profil", { p_nom: $("moi_nom").value });
+  $("msgMoi").innerHTML = error ? `<div class="msg ko">${esc(error.message)}</div>` : '<div class="msg ok">Nom enregistré.</div>';
+}
+
+async function enregistrerCompteMoi(ev) {
+  ev.preventDefault();
+  const email = $("moi_email").value.trim(), mdp = $("moi_mdp").value;
+  if (!email && !mdp) { $("msgMoi").innerHTML = '<div class="msg ko">Indiquez un e-mail ou un mot de passe.</div>'; return; }
+  const attrs = {};
+  if (email) attrs.email = email;
+  if (mdp) attrs.password = mdp;
+  const { error } = await sb.auth.updateUser(attrs);
+  $("msgMoi").innerHTML = error ? `<div class="msg ko">${esc(error.message)}</div>` : '<div class="msg ok">Compte mis à jour. Un e-mail de confirmation peut être demandé pour un nouvel e-mail.</div>';
+  if (!error) { $("moi_email").value = ""; $("moi_mdp").value = ""; }
+}
+
+async function transmettreChef(ev) {
+  ev.preventDefault();
+  const email = $("tr_chef").value;
+  if (!email) return;
+  if (!confirm(`Transmettre le rôle de chef du cabinet à ${email} ? Vous deviendrez chef comptable.`)) return;
+  const { data, error } = await sb.rpc("transmettre_chef_cabinet", { p_email: email });
+  if (error) { $("msgMoi").innerHTML = `<div class="msg ko">${esc(error.message)}</div>`; return; }
+  $("msgMoi").innerHTML = `<div class="msg ok">${esc(data)}</div>`;
+  ETAT.role = "chef_comptable";
+  setTimeout(() => location.reload(), 1200);
+}
+
+async function enregistrerModules(eid) {
+  const ligne = document.querySelector(`[data-ent-mod="${eid}"]`);
+  const modules = ["stock", "comptabilite", "rh_paie"].filter((m) => ligne.querySelector(`.em_${m}`).checked);
+  const { error } = await sb.rpc("chef_definir_modules", { p_entreprise: eid, p_modules: modules });
+  $("msgModules").innerHTML = error ? `<div class="msg ko">${esc(error.message)}</div>` : '<div class="msg ok">Modules enregistrés.</div>';
 }
 
 function preremplirClient(email, entNom) {
