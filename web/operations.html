@@ -44,8 +44,7 @@ async function demarrer() {
   if (profil[0] && profil[0].role !== "entreprise") { $("retour").href = "comptabilite.html?e=" + ETAT.ent.id; $("retour").textContent = "← Comptabilité"; $("retour").style.display = "inline-block"; }
   const mod = await lireTout("modules_actifs", { filtre: (q) => q.eq("entreprise_id", ETAT.ent.id).eq("module", "comptabilite") });
   if (!mod.length || !mod[0].actif) {
-    $("principal").innerHTML = `<div class="msg ko">Le module Comptabilité n'est pas activé pour ${esc(ETAT.ent.nom)}. Adressez-vous au cabinet GFE.</div>`;
-    return;
+    location.replace("index.html"); return;
   }
   $("titre").textContent = "OPÉRATIONS — " + ETAT.ent.nom;
   await charger();

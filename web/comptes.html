@@ -32,7 +32,7 @@ async function demarrer() {
   const profil = await sb.from("profils").select("role,bloque").eq("id", ETAT.moi);
   ETAT.role = profil.data && profil.data[0] ? profil.data[0].role : null;
   if (!["chef_comptable", "chef_cabinet"].includes(ETAT.role)) {
-    $("principal").innerHTML = '<div class="msg ko">Cette page est réservée aux chefs du cabinet.</div>'; return;
+    location.replace("index.html"); return;
   }
   await charger();
 }

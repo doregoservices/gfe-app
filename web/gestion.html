@@ -9,7 +9,7 @@
 <header class="bandeau">
   <img src="charte/logo_banniere.png" alt="GFE" onerror="this.style.display='none'">
   <div class="titre" id="titre">GESTION</div>
-  <div class="droite"><span id="qui"></span><select id="choixEnt" style="display:none"></select><a class="bouton" href="comptabilite.html">Comptabilité</a><a class="bouton" id="lienStock" href="stock.html">Stock</a><a class="bouton" id="lienRh" href="rh.html">Paie et RH</a><a class="bouton" id="lienComptes" href="comptes.html">Comptes et clients</a><button id="deco">Déconnexion</button></div>
+  <div class="droite"><span id="qui"></span><select id="choixEnt" style="display:none"></select><a class="bouton" id="lienCompta" href="comptabilite.html">Comptabilité</a><a class="bouton" id="lienStock" href="stock.html">Stock</a><a class="bouton" id="lienRh" href="rh.html">Paie et RH</a><a class="bouton" id="lienComptes" href="comptes.html">Comptes et clients</a><button id="deco">Déconnexion</button></div>
 </header>
 <main id="principal"><p class="petit">Chargement…</p></main>
 <script type="module">
@@ -33,7 +33,7 @@ async function demarrer() {
   $("deco").onclick = async () => { await sb.auth.signOut(); location.reload(); };
   const profil = await lireTout("profils", { filtre: (q) => q.eq("id", uid) });
   if (!profil[0] || !["comptable","chef_comptable","chef_cabinet"].includes(profil[0].role) || profil[0].bloque) {
-    $("principal").innerHTML = `<div class="msg ko">Cette interface est réservée au comptable. Rendez-vous sur l'<a href="saisie.html">interface de saisie</a>.</div>`; return;
+    location.replace("index.html"); return;
   }
   if (!["chef_comptable","chef_cabinet"].includes(profil[0].role)) $("lienComptes").style.display = "none";
   const ents = await lireTout("entreprises", { ordre: "nom" });
@@ -48,6 +48,9 @@ async function demarrer() {
   const mods = await lireTout("modules_actifs", { filtre: (q) => q.eq("entreprise_id", ETAT.eid) });
   const actif = (m) => mods.some((x) => x.module === m && x.actif);
   $("lienStock").style.display = actif("stock") ? "" : "none";
+  ETAT.stockActif = actif("stock");
+  const estChefG = ["chef_comptable", "chef_cabinet"].includes(profil[0].role);
+  $("lienCompta").style.display = (actif("comptabilite") || estChefG) ? "" : "none";
   $("lienRh").style.display = actif("rh_paie") ? "" : "none";
   await charger();
 }
@@ -70,6 +73,7 @@ function lienClient() {
 
 async function dessiner() {
   const d = ETAT.d, e = d.ent;
+  if (!ETAT.stockActif) { $("principal").innerHTML = `<p class="petit">Aucun module à afficher pour cette entreprise.</p>`; return; }
   const liste = ONGLETS.filter((o) => !(o === "PRODUCTION")); // PRODUCTION est dans SAISIE, PARAM règle son affichage
   const nav = `<nav class="onglets">${liste.map((o) => `<button data-o="${o}" class="${o === ETAT.onglet ? "actif" : ""}">${o}</button>`).join("")}</nav>`;
   $("principal").innerHTML = `${nav}<main id="contenu" style="padding:12px 0"></main>`;

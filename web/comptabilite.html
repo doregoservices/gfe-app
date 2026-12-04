@@ -29,7 +29,7 @@ async function demarrer() {
   const profil = await lireTout("profils", { filtre: (q) => q.eq("id", data.session.user.id) });
   ETAT.role = profil[0] ? profil[0].role : null;
   if (!ROLES_COMPTA.includes(ETAT.role) || (profil[0] && profil[0].bloque)) {
-    $("principal").innerHTML = `<div class="msg ko">Cette interface est réservée au cabinet GFE.</div>`; return;
+    location.replace("index.html"); return;
   }
   const ents = await lireTout("entreprises", { ordre: "nom" });
   const sel = $("choixEnt"); sel.style.display = "inline-block";
@@ -52,11 +52,18 @@ async function charger() {
     lireTout("operations", { filtre: (q) => q.eq("entreprise_id", eid), ordre: "date_operation" }),
     lireTout("modules_actifs", { filtre: (q) => q.eq("entreprise_id", eid) }),
   ]);
+  ETAT.comptaActif = ETAT.mods.some((m) => m.module === "comptabilite" && m.actif);
+  if (!ETAT.comptaActif) {
+    if (!["chef_comptable", "chef_cabinet"].includes(ETAT.role)) { location.replace("index.html"); return; }
+    ETAT.onglet = "plan";
+  }
   dessiner();
 }
 
 function onglets() {
-  const liste = [["ops", "Opérations"], ["jrn", "Journaux"], ["bal", "Balance"], ["tiers", "Tiers"], ["plan", "Plan et modules"]];
+  const liste = ETAT.comptaActif
+    ? [["ops", "Opérations"], ["jrn", "Journaux"], ["bal", "Balance"], ["tiers", "Tiers"], ["plan", "Plan et modules"]]
+    : [["plan", "Plan et modules"]];
   return `<nav class="onglets">${liste.map(([k, l]) => `<button data-o="${k}" class="${ETAT.onglet === k ? "actif" : ""}">${l}</button>`).join("")}</nav>`;
 }
 

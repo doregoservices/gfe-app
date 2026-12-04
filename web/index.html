@@ -126,6 +126,15 @@ async function chargerEntreprises(){
   return data || [];
 }
 
+// Client : seules les entreprises dont le module Stock est activé sont visibles
+async function entreprisesAvecStock(){
+  const ents = await chargerEntreprises();
+  const { data, error } = await sb.from("modules_actifs").select("entreprise_id").eq("module", "stock").eq("actif", true);
+  if (error) throw new Error(error.message);
+  const ouverts = new Set((data || []).map((x) => x.entreprise_id));
+  return ents.filter((e) => ouverts.has(e.id));
+}
+
 function lienSaisie(e, libelle){
   const a = document.createElement("a");
   a.href = "saisie.html?e=" + encodeURIComponent(e.id);
@@ -229,7 +238,7 @@ async function afficherEspace(session){
   if (["comptable","chef_comptable","chef_cabinet"].includes(role)) { location.replace("gestion.html"); return; }
   texte($("titre"), "Mes entreprises");
   const liste = $("liste"); liste.innerHTML = "";
-  const entreprises = await chargerEntreprises();
+  const entreprises = await entreprisesAvecStock();
   if (!entreprises.length) { liste.innerHTML = "<li>Aucune entreprise rattachée à votre compte.</li>"; return; }
   if (entreprises.length === 1) { location.replace("saisie.html?e=" + encodeURIComponent(entreprises[0].id)); return; }
   for (const e of entreprises){

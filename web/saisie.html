@@ -47,8 +47,7 @@ async function demarrer() {
   // Module Stock requis : sans lui, l'interface de saisie n'est pas ouverte
   const mods = await lireTout("modules_actifs", { filtre: (q) => q.eq("entreprise_id", cible.id) });
   if (!mods.some((m) => m.module === "stock" && m.actif)) {
-    $("principal").innerHTML = `<div class="msg ko">Le module Stock n'est pas activé pour ${esc(cible.nom)}. Adressez-vous au cabinet GFE.</div>`;
-    return;
+    location.replace("index.html"); return;
   }
   ETAT.ent = cible;
   await chargerTout();

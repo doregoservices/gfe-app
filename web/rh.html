@@ -245,9 +245,10 @@ async function demarrer() {
   const profil = await sb.from("profils").select("role,bloque").eq("id", data.session.user.id);
   const role = profil.data && profil.data[0] ? profil.data[0].role : null;
   if (!["chef_cabinet", "chef_comptable", "comptable"].includes(role) || (profil.data[0] && profil.data[0].bloque)) {
-    $("principal").innerHTML = '<div class="msg ko">La paie et les RH sont réservées aux comptables et aux chefs du cabinet.</div>'; return;
+    location.replace("index.html"); return;
   }
   const estChef = role === "chef_cabinet" || role === "chef_comptable";
+  ETAT.role = role;
   $("principal").innerHTML = AIDE + `<section class="bloc"><h2>Catégories conventionnelles</h2><div id="cats"><p class="petit">Chargement…</p></div></section>` + FORM_CALCULS + SALARIES_HTML + (estChef ? FORM_PARAMETRES : "");
   if (estChef) chargerParametres();
   remplirChoix();
@@ -333,6 +334,7 @@ async function verifierModulePaie() {
   const { data } = await sb.from("modules_actifs").select("actif").eq("entreprise_id", eid).eq("module", "rh_paie");
   const actif = !!(data && data[0] && data[0].actif);
   ETAT.paieActive = actif;
+  if (!actif && !["chef_cabinet", "chef_comptable"].includes(ETAT.role)) { location.replace("index.html"); return; }
   let bandeau = document.getElementById("bandeauPaie");
   if (!bandeau) { bandeau = document.createElement("div"); bandeau.id = "bandeauPaie"; $("principal").prepend(bandeau); }
   bandeau.innerHTML = actif ? "" : '<div class="msg ko">Le module Paie et RH n\'est pas activé pour cette entreprise. Activez-le dans Comptabilité (onglet « Plan et modules ») pour gérer les salariés et les bulletins.</div>';
