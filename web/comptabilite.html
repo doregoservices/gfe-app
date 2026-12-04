@@ -67,7 +67,7 @@ function dessiner() {
   const j = $("choixJournal"); if (j) j.onchange = async () => { ETAT.journal = j.value; await dessinerJournal(); };
   const f = $("formTiers"); if (f) f.onsubmit = ajouterTiers;
   const pi = $("initPlan"); if (pi) pi.onclick = initialiserPlan;
-  document.querySelectorAll("[data-mod]").forEach((b) => b.onclick = () => basculerModule(b.dataset.mod, b.dataset.actif === "true"));
+  const em = $("enregistrerModules"); if (em) em.onclick = enregistrerModulesEnt;
   if (ETAT.onglet === "jrn") dessinerJournal();
   if (ETAT.onglet === "bal") dessinerBalance();
   if (ETAT.onglet === "ops") {
@@ -205,9 +205,12 @@ function vuePlan() {
   return `<h2>Plan de comptes et modules</h2>
     <p>Plan de comptes : ${ETAT.plan.length} comptes.
       ${vide ? '<button id="initPlan">Charger le plan du cabinet</button>' : ""}</p>
-    <h3>Module Comptabilité</h3>
-    <p>${etatComptabilite ? '<span class="ok">Activé</span>' : '<span class="ko">Désactivé</span>'} pour ${esc(ETAT.ent.nom)}.</p>
-    ${estChef ? `<button data-mod="comptabilite" data-actif="${etatComptabilite ? "false" : "true"}">${etatComptabilite ? "Désactiver" : "Activer"} le module Comptabilité</button>` : '<p class="petit">Seul un chef peut activer ou désactiver un module.</p>'}`;
+    <h3>Modules de ${esc(ETAT.ent.nom)}</h3>
+    ${estChef ? `
+      ${[["stock", "Stock"], ["comptabilite", "Comptabilité"], ["rh_paie", "Paie et RH"]].map(([m, l]) => `<label style="display:block;margin:4px 0"><input type="checkbox" class="em_mod" value="${m}" ${mod(m) && mod(m).actif ? "checked" : ""}> ${l}</label>`).join("")}
+      <button id="enregistrerModules">Enregistrer les modules</button>
+      <p class="petit">Un module décoché est désactivé pour cette entreprise.</p>` :
+      `<p>Comptabilité : ${etatComptabilite ? '<span class="ok">Activé</span>' : '<span class="ko">Désactivé</span>'}.</p><p class="petit">Seul un chef peut modifier les modules.</p>`}`;
 }
 
 async function initialiserPlan() {
@@ -216,8 +219,9 @@ async function initialiserPlan() {
   await charger(); ETAT.onglet = "plan"; dessiner();
 }
 
-async function basculerModule(module, actif) {
-  const { error } = await sb.rpc("activer_module", { p_entreprise: ETAT.ent.id, p_module: module, p_actif: actif });
+async function enregistrerModulesEnt() {
+  const modules = [...document.querySelectorAll(".em_mod:checked")].map((c) => c.value);
+  const { error } = await sb.rpc("chef_definir_modules", { p_entreprise: ETAT.ent.id, p_modules: modules });
   if (error) { alert(error.message); return; }
   await charger(); ETAT.onglet = "plan"; dessiner();
 }
