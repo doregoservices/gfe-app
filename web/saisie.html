@@ -133,7 +133,7 @@ async function ecranCompta() {
       <td>${esc(s.date_operation)}</td><td>${esc(libelleType(s.type_code))}</td><td>${esc(s.libelle)}</td>
       <td style="text-align:right">${F(s.montant)}</td><td>${esc(s.mode || "")}</td>
       <td>${esc(STATUT_LIB[s.statut] || s.statut)}${s.motif_rejet ? " : " + esc(s.motif_rejet) : ""}</td>
-      ${actions ? `<td class="act"><button data-vali="${esc(s.id)}">Valider</button> <button class="danger" data-rejc="${esc(s.id)}">Rejeter</button></td>` : ""}</tr>`;
+      ${actions ? `<td class="act">${typeDe(s.type_code).categorie_requise === 1 && !s.categorie ? `<select data-catv="${esc(s.id)}"><option value="">Catégorie…</option>${plan}</select><br>` : ""}<button data-vali="${esc(s.id)}">Valider</button> <button class="danger" data-rejc="${esc(s.id)}">Rejeter</button></td>` : ""}</tr>`;
   const entetes = (extra) => `<tr><th>Date</th><th>Type</th><th>Libellé</th><th>Montant (F)</th><th>Mode</th><th>Statut</th>${extra}</tr>`;
   const validation = ETAT.vue === "comptable" ? bloc("À valider (comptable)",
     enAttente.length ? `<table>${entetes("<th>Action</th>")}${enAttente.map((s) => ligneC(s, true)).join("")}</table>`
@@ -145,8 +145,9 @@ async function ecranCompta() {
         <div><label>Date</label><input id="c-date" type="date" required value="${aujourdhui()}"></div>
         <div><label>Type d'opération</label><select id="c-typ" required><option value="">— choisir —</option>${opts}</select></div>
         <div id="c-lblMode"><label>Mode</label><select id="c-mode"><option value="">—</option><option>Espèces</option><option>Banque</option></select></div>
-        <div id="c-lblCat"><label>Catégorie (plan de comptes)</label><select id="c-cat"><option value="">—</option>${plan}</select></div>
-        <div id="c-lblTiers"><label>Tiers</label><select id="c-tiers"><option value="">—</option>${tiers}</select></div>
+        <div id="c-lblTiers"><label>Tiers</label><select id="c-tiers"><option value="">—</option>${tiers}<option value="__nouveau">+ Créer un tiers…</option></select></div>
+        <div id="c-lblNouv" style="display:none"><label>Nom du tiers</label><input id="c-nomT" placeholder="ex. Boutique Kouassi"></div>
+        <div id="c-lblTypeT" style="display:none"><label>Type du tiers</label><select id="c-typT"><option value="Client">Client</option><option value="Fournisseur">Fournisseur</option></select></div>
         <div><label>Libellé</label><input id="c-lib" required></div>
         <div><label>Montant (F)</label><input id="c-mnt" type="number" min="1" step="1" required></div>
         <div><label>N° de pièce</label><input id="c-pce"></div>
@@ -161,9 +162,13 @@ async function ecranCompta() {
       ? `<table>${entetes("")}${ETAT.saisiesC.slice().reverse().map((s) => ligneC(s, false)).join("")}</table>`
       : `<p class="petit">Aucune saisie comptable pour l'instant.</p>`)}`;
   $("c-typ").onchange = majChampsC;
+  $("c-tiers").onchange = majChampsC;
   $("formC").onsubmit = enregistrerC;
   majChampsC();
-  document.querySelectorAll("[data-vali]").forEach((b) => b.onclick = () => traiterSaisie(() => rpc("valider_saisie_client", { sid: b.dataset.vali }), "Saisie validée et enregistrée dans les journaux."));
+  document.querySelectorAll("[data-vali]").forEach((b) => b.onclick = () => {
+    const sel = document.querySelector(`[data-catv="${b.dataset.vali}"]`);
+    return traiterSaisie(() => rpc("valider_saisie_client", { sid: b.dataset.vali, p_categorie: sel ? (sel.value || null) : null }), "Saisie validée et enregistrée dans les journaux.");
+  });
   document.querySelectorAll("[data-rejc]").forEach((b) => b.onclick = async () => {
     const motif = prompt("Motif du rejet (obligatoire) :");
     if (!motif || !motif.trim()) return;
@@ -177,13 +182,14 @@ function majChampsC() {
   const aff = (id, visible) => { $(id).style.display = visible ? "" : "none"; };
   aff("c-lblMode", !code || t.mode_requis !== 0);
   $("c-mode").required = t.mode_requis === 1;
-  aff("c-lblCat", !code || t.categorie_requise !== 0);
-  $("c-cat").required = t.categorie_requise === 1;
   aff("c-lblTiers", !code || t.tiers !== 0);
   $("c-tiers").required = t.tiers === 1;
+  const nouveau = (!code || t.tiers !== 0) && $("c-tiers").value === "__nouveau";
+  aff("c-lblNouv", nouveau);
+  aff("c-lblTypeT", nouveau);
+  $("c-nomT").required = nouveau;
   const reqs = [];
   if (t.mode_requis === 1) reqs.push("mode obligatoire");
-  if (t.categorie_requise === 1) reqs.push("catégorie obligatoire");
   if (t.tiers === 1) reqs.push("tiers obligatoire");
   $("c-aide").textContent = reqs.length ? "Ce type : " + reqs.join(", ") + "." : "";
 }
@@ -192,16 +198,28 @@ async function enregistrerC(ev) {
   ev.preventDefault();
   const t = typeDe($("c-typ").value);
   const v = (id) => $(id).value.trim();
+  $("c-bouton").disabled = true;
+  let tiersId = t.tiers === 0 ? null : (v("c-tiers") || null);
+  try {
+    // Le client crée son tiers ici ; les comptes de tiers sont ajoutés ensuite par le comptable
+    if (tiersId === "__nouveau") {
+      tiersId = await rpc("creer_tiers_client", { eid: ETAT.ent.id, p_nom: v("c-nomT"), p_type: $("c-typT").value });
+    }
+  } catch (err) {
+    $("c-bouton").disabled = false;
+    $("c-msg").innerHTML = `<div class="msg ko">Tiers refusé : ${esc(err.message)}</div>`;
+    return;
+  }
+  // La catégorie (plan de comptes) n'est jamais saisie par le client : le comptable la fixe à la validation
   const ligne = {
     entreprise_id: ETAT.ent.id, saisi_par: ETAT.uid, statut: "en_attente",
     date_operation: $("c-date").value, type_code: $("c-typ").value,
     mode: t.mode_requis === 0 ? null : (v("c-mode") || null),
-    categorie: t.categorie_requise === 0 ? null : (v("c-cat") || null),
-    tiers_id: t.tiers === 0 ? null : (v("c-tiers") || null),
+    categorie: null,
+    tiers_id: tiersId,
     libelle: v("c-lib"), montant: Number(v("c-mnt")), piece: v("c-pce") || null,
     justificatif: v("c-just") || null, observation: v("c-obs") || null,
   };
-  $("c-bouton").disabled = true;
   const { error } = await sb.from("saisies_client_compta").insert(ligne);
   $("c-bouton").disabled = false;
   if (error) { $("c-msg").innerHTML = `<div class="msg ko">Saisie refusée : ${esc(error.message)}</div>`; return; }
