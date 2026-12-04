@@ -54,7 +54,7 @@ async function charger() {
   ]);
   ETAT.comptaActif = ETAT.mods.some((m) => m.module === "comptabilite" && m.actif);
   // Lien vers la saisie de l'entreprise (comptables), seulement si le module Stock est activé
-  if (ETAT.mods.some((m) => m.module === "stock" && m.actif)) {
+  if (ETAT.mods.some((m) => (m.module === "stock" || m.module === "comptabilite") && m.actif)) {
     $("lienSaisieC").href = "saisie.html?e=" + encodeURIComponent(eid);
     $("lienSaisieC").style.display = "inline-block";
   }
