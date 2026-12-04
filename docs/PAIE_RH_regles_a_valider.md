@@ -76,7 +76,7 @@ Cellules B53 à B62. Le modèle applique la tranche 0 % jusqu'à 75 000 F.
 
 ## Validation
 
-**Statut : NON VALIDÉ PAR UN EXPERT.** Aucune validation par un expert-comptable ou un juriste n'a été obtenue. Les règles ci-dessus doivent être relues et validées avant toute mise en production de la paie ou du module RH. Points à confirmer en priorité : taux CMU et répartition, absence d'abattement ITS, branche de chaque entreprise (grille de gratification), SMIG 2026.
+**Validation : par le comptable responsable du projet (déclaration de l'utilisateur, 18/09/2026). Aucune validation externe (expert-comptable ou juriste) n'a été faite. Tous les taux et barèmes restent paramétrables dans l'application.**
 
 ## 4. Plan de vérification (à suivre étape par étape)
 
