@@ -327,11 +327,24 @@ async function calculerPreavis() {
 
 function formatSal(v) { return v === null || v === undefined ? "" : F(v); }
 
+// Module Paie et RH : sans lui pour l'entreprise choisie, pas de saisie de salarié ni de bulletin
+async function verifierModulePaie() {
+  const eid = $("s_ent").value;
+  const { data } = await sb.from("modules_actifs").select("actif").eq("entreprise_id", eid).eq("module", "rh_paie");
+  const actif = !!(data && data[0] && data[0].actif);
+  ETAT.paieActive = actif;
+  let bandeau = document.getElementById("bandeauPaie");
+  if (!bandeau) { bandeau = document.createElement("div"); bandeau.id = "bandeauPaie"; $("principal").prepend(bandeau); }
+  bandeau.innerHTML = actif ? "" : '<div class="msg ko">Le module Paie et RH n\'est pas activé pour cette entreprise. Activez-le dans Comptabilité (onglet « Plan et modules ») pour gérer les salariés et les bulletins.</div>';
+  ["n_go", "b_go"].forEach((id) => { const b = $(id); if (b) b.disabled = !actif; });
+}
+
 async function chargerEntreprises() {
   const { data, error } = await sb.from("entreprises").select("id,nom").order("nom");
   if (error) { $("s_liste").innerHTML = `<div class="msg ko">${esc(error.message)}</div>`; return; }
   $("s_ent").innerHTML = data.map((e) => `<option value="${esc(e.id)}">${esc(e.nom)}</option>`).join("");
-  $("s_ent").onchange = chargerSalaries;
+  $("s_ent").onchange = async () => { await verifierModulePaie(); chargerSalaries(); };
+  await verifierModulePaie();
   $("n_mode").innerHTML = Object.entries(MODE_PAIE).map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join("");
   $("n_groupe").innerHTML = Object.entries(CATEGORIE_PREAVIS).map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join("");
   const branches = [...new Set(ETAT.categories.map((c) => c.branche))];
