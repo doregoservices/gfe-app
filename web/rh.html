@@ -129,23 +129,31 @@ const SALARIES_HTML = `
 const FORM_PARAMETRES = `
 <section class="bloc" id="param_bloc">
   <h2>6. Paramètres (chefs uniquement)</h2>
-  <p class="petit">Taux, seuils, comptes et barèmes utilisés par les calculs. Chaque modification est enregistrée dans l'historique ci-dessous. Les calculs prennent la nouvelle valeur immédiatement ; les bulletins déjà générés ne sont pas recalculés (relancer la génération du mois).</p>
+  <p class="petit">Tous les taux, seuils, comptes, minima et barèmes utilisés par les calculs. Chaque modification est enregistrée dans l'historique ci-dessous. Les calculs prennent la nouvelle valeur immédiatement ; les bulletins déjà générés ne sont pas recalculés (relancer la génération du mois).</p>
   <h3>Taux et seuils</h3>
   <div id="pr_reglages"><p class="petit">Chargement…</p></div>
   <h3>Comptes de paie (journal PA)</h3>
   <div id="pr_comptes"><p class="petit">Chargement…</p></div>
   <h3>Barème ITS mensuel</h3>
   <div id="pr_its"><p class="petit">Chargement…</p></div>
+  <h3>Catégories conventionnelles (minima)</h3>
+  <div id="pr_categories"><p class="petit">Chargement…</p></div>
+  <h3>Barème de préavis</h3>
+  <div id="pr_preavis"><p class="petit">Chargement…</p></div>
   <h3>Historique des modifications</h3>
   <div id="pr_histo"><p class="petit">Chargement…</p></div>
 </section>`;
 
+const PARAM = { cat: [], pre: [] };
+
 async function chargerParametres() {
-  const [r, c, t, h] = await Promise.all([
+  const [r, c, t, cat, pre, h] = await Promise.all([
     sb.from("rh_reglages").select("cle,valeur,libelle,source").order("cle"),
     sb.from("paie_comptes").select("cle,compte,libelle,sens").order("cle"),
     sb.from("rh_bareme_its").select("ordre,de_montant,a_montant,taux").order("ordre"),
-    sb.from("parametres_historique").select("nom_table,cle,avant,apres,utilisateur_email,date_action").order("date_action", { ascending: false }).limit(30),
+    sb.from("rh_categories").select("branche,categorie,ordre,libelle,minimum_conventionnel,source,explication").order("branche").order("ordre"),
+    sb.from("rh_bareme_preavis").select("mode_paie,categorie,seuil_mois,duree,unite").order("mode_paie").order("categorie").order("seuil_mois"),
+    sb.from("parametres_historique").select("nom_table,cle,avant,apres,utilisateur_email,date_action").order("date_action", { ascending: false }).limit(40),
   ]);
   const erreur = (x) => `<div class="msg ko">${esc(x.error.message)}</div>`;
   $("pr_reglages").innerHTML = r.error ? erreur(r) :
@@ -164,17 +172,25 @@ async function chargerParametres() {
     t.data.map((x) => `<tr><td>${esc(x.ordre)}</td><td>${F(x.de_montant)}</td><td>${x.a_montant === null ? "sans limite" : F(x.a_montant)}</td>
       <td><input type="number" step="0.0001" id="its_${esc(x.ordre)}" value="${Number(x.taux)}" style="width:100px"></td>
       <td><button onclick="enregistrerTaux(${Number(x.ordre)})">Enregistrer</button></td></tr>`).join("") + `</table>`;
+  PARAM.cat = cat.data || [];
+  $("pr_categories").innerHTML = cat.error ? erreur(cat) :
+    `<table><tr><th>Branche</th><th>Catégorie</th><th>Libellé</th><th>Minimum conventionnel (F/mois)</th><th>Source</th><th></th></tr>` +
+    PARAM.cat.map((x, i) => `<tr><td>${esc(nomBranche(x.branche))}</td><td>${esc(x.categorie)}</td><td>${esc(x.libelle)}</td>
+      <td><input type="number" step="1" id="cat_${i}" value="${Number(x.minimum_conventionnel)}" style="width:130px"></td>
+      <td class="petit">${esc(x.source || "")}</td>
+      <td><button onclick="enregistrerCategorie(${i})">Enregistrer</button></td></tr>`).join("") + `</table>`;
+  PARAM.pre = pre.data || [];
+  $("pr_preavis").innerHTML = pre.error ? erreur(pre) :
+    `<table><tr><th>Mode de paie</th><th>Catégorie</th><th>À partir de (mois d'ancienneté)</th><th>Durée</th><th>Unité</th><th></th></tr>` +
+    PARAM.pre.map((x, i) => `<tr><td>${esc(MODE_PAIE[x.mode_paie] || x.mode_paie)}</td><td>${esc(CATEGORIE_PREAVIS[x.categorie] || x.categorie)}</td>
+      <td><input type="number" step="any" id="pre_s_${i}" value="${Number(x.seuil_mois)}" style="width:90px"></td>
+      <td><input type="number" step="any" id="pre_d_${i}" value="${Number(x.duree)}" style="width:90px"></td>
+      <td><select id="pre_u_${i}"><option value="jours"${x.unite === "jours" ? " selected" : ""}>jours</option><option value="mois"${x.unite === "mois" ? " selected" : ""}>mois</option></select></td>
+      <td><button onclick="enregistrerPreavis(${i})">Enregistrer</button></td></tr>`).join("") + `</table>`;
   $("pr_histo").innerHTML = h.error ? erreur(h) :
     `<table><tr><th>Date</th><th>Par</th><th>Table</th><th>Clé</th><th>Avant</th><th>Après</th></tr>` +
     h.data.map((x) => `<tr><td>${esc(new Date(x.date_action).toLocaleString("fr-FR"))}</td><td>${esc(x.utilisateur_email || "")}</td>
       <td>${esc(x.nom_table)}</td><td>${esc(x.cle)}</td><td class="petit">${esc(x.avant || "")}</td><td class="petit">${esc(x.apres || "")}</td></tr>`).join("") + `</table>`;
-}
-
-function messageParametre(id, texte, ok) {
-  const el = document.createElement("div");
-  el.className = "msg " + (ok ? "ok" : "ko"); el.textContent = texte;
-  const cible = $(id); cible.parentNode.insertBefore(el, cible.nextSibling);
-  setTimeout(() => el.remove(), 4000);
 }
 
 async function enregistrerReglage(cle) {
@@ -197,6 +213,26 @@ async function enregistrerTaux(ordre) {
   const taux = Number($("its_" + ordre).value);
   if (!(taux >= 0 && taux < 1)) { alert("Taux entre 0 et 1 (ex. 0,16 pour 16 %)."); return; }
   const { error } = await sb.from("rh_bareme_its").update({ taux }).eq("ordre", ordre);
+  if (error) { alert(error.message); return; }
+  await chargerParametres();
+}
+
+async function enregistrerCategorie(i) {
+  const x = PARAM.cat[i];
+  const minimum_conventionnel = Number($("cat_" + i).value);
+  if (!(minimum_conventionnel >= 0)) { alert("Montant positif attendu."); return; }
+  const { error } = await sb.from("rh_categories").update({ minimum_conventionnel })
+    .eq("branche", x.branche).eq("categorie", x.categorie);
+  if (error) { alert(error.message); return; }
+  await chargerParametres();
+}
+
+async function enregistrerPreavis(i) {
+  const x = PARAM.pre[i];
+  const seuil = Number($("pre_s_" + i).value), duree = Number($("pre_d_" + i).value), unite = $("pre_u_" + i).value;
+  if (!(seuil >= 0) || !(duree >= 0)) { alert("Valeurs positives attendues."); return; }
+  const { error } = await sb.from("rh_bareme_preavis").update({ seuil_mois: seuil, duree, unite })
+    .eq("mode_paie", x.mode_paie).eq("categorie", x.categorie).eq("seuil_mois", x.seuil_mois);
   if (error) { alert(error.message); return; }
   await chargerParametres();
 }
