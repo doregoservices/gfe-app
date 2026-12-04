@@ -94,3 +94,15 @@ Cellules B53 à B62. Le modèle applique la tranche 0 % jusqu'à 75 000 F.
 - Guides juridiques (socium.link, juriste-ci.com, blog.uptimise.io) : résumés secondaires, à vérifier contre le texte officiel.
 - SMIG : décret 2022-986 (75 000 F brut), repris par des sites d'information de 2026.
 - Passation GFE (HANDOVER.md, section 5 et 6) et modèle `GFE - COMPTABLE - MODELE VIERGE` (PARAM, PAIE_SAISIE, EMPLOYES, MOTEUR_PAIE).
+
+## 5. Paramètres modifiables (migration 0027)
+
+Tous les taux, seuils et comptes utilisés par les calculs sont dans la base et modifiables par les chefs, dans l'écran « Paie et RH », section 6 :
+- taux et seuils (`rh_reglages`), dont la base de jours du prorata (`base_jours_mois`, 30 par défaut) ;
+- comptes de paie du journal PA (`paie_comptes`) ;
+- barème ITS (`rh_bareme_its`), grilles de catégories (`rh_categories`) et barème de préavis (`rh_bareme_preavis`) : modifiables en base, pas encore dans l'écran.
+
+Chaque modification est enregistrée dans `parametres_historique` (visible par les chefs).
+Les bulletins déjà générés ne sont pas recalculés : il faut relancer la génération du mois.
+
+Test : `tests/pglite/test_parametres_027.mjs` (droits, historique, comptes, prorata).
