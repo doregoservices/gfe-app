@@ -74,10 +74,7 @@
       <div class="bloc" id="blocGestion" style="display:none">
         <h2 id="titreGestion"></h2>
         <div id="clients"></div>
-        <h2 style="margin-top:14px">Ajouter un client</h2>
-        <p class="petit">Crée le compte si l'e-mail n'existe pas encore, avec le mot de passe provisoire donné. Le client le changera ensuite.</p>
-        <div class="ligne"><input id="cliEmail" type="email" placeholder="E-mail du client"></div>
-        <div class="ligne"><input id="cliMdp" type="text" placeholder="Mot de passe provisoire (8 car. min.)"><button id="btnClient">Ajouter</button></div>
+        <p class="petit">Les clients sont créés et rattachés par le chef comptable (page « Comptes du cabinet »), qui choisit aussi les modules à activer.</p>
         <div class="erreur" id="erreurClient"></div>
         <h2 style="margin-top:14px">Réattribuer à un autre comptable</h2>
         <div class="ligne"><select id="cibleComptable"></select><button id="btnReattr">Réattribuer</button></div>
@@ -187,24 +184,6 @@ async function rafraichirClients(){
     d.appendChild(s); d.appendChild(b); box.appendChild(d);
   }
 }
-
-$("btnClient").addEventListener("click", async () => {
-  $("erreurClient").textContent = "";
-  const email = $("cliEmail").value.trim();
-  const mdp = $("cliMdp").value;
-  if (!email) { $("erreurClient").textContent = "Indiquez un e-mail."; return; }
-  try {
-    // 1) créer le compte si besoin (une erreur « déjà inscrit » est normale)
-    if (mdp.length >= 8) {
-      const { error } = await sbNouveau.auth.signUp({ email, password: mdp });
-      if (error && !/already|registered|existe/i.test(error.message)) throw new Error(error.message);
-    }
-    // 2) rattacher à l'entreprise
-    await rpc("ajouter_client", { p_entreprise: entrepriseGeree.id, p_email: email });
-    $("cliEmail").value = ""; $("cliMdp").value = "";
-    await rafraichirClients();
-  } catch(err){ $("erreurClient").textContent = err.message; }
-});
 
 $("btnCreer").addEventListener("click", async () => {
   $("erreurCreer").textContent = "";

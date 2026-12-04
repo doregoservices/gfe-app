@@ -38,11 +38,20 @@ async function demarrer() {
 }
 
 async function charger() {
-  const { data, error } = await sb.rpc("lister_comptes_cabinet");
-  if (error) { $("principal").innerHTML = `<div class="msg ko">${esc(error.message)}</div>`; return; }
-  ETAT.comptes = data || [];
+  const [c, cl, en] = await Promise.all([
+    sb.rpc("lister_comptes_cabinet"),
+    sb.rpc("lister_clients_cabinet"),
+    sb.from("entreprises").select("id,nom").order("nom"),
+  ]);
+  const erreur = c.error || cl.error || en.error;
+  if (erreur) { $("principal").innerHTML = `<div class="msg ko">${esc(erreur.message)}</div>`; return; }
+  ETAT.comptes = c.data || [];
+  ETAT.clients = cl.data || [];
+  ETAT.entreprises = en.data || [];
   dessiner();
 }
+
+const MODULES_CLIENT = [["stock", "Stock"], ["comptabilite", "Comptabilité"], ["rh_paie", "Paie et RH"]];
 
 function dessiner() {
   const cabinet = ETAT.role === "chef_cabinet";
@@ -73,8 +82,31 @@ function dessiner() {
       <table><thead><tr><th>E-mail</th><th>Rôle</th><th>État</th><th>Actions</th></tr></thead>
       <tbody>${lignes || '<tr><td colspan="4">Aucun compte.</td></tr>'}</tbody></table>
       <p class="petit">Le chef du cabinet ne peut être ni bloqué ni retiré. Un chef comptable ne gère que les comptables.</p>
+    </section>
+    <section class="bloc">
+      <h2>Clients</h2>
+      <p class="petit">Seul un chef crée et rattache les clients. Un compte qui s'inscrit seul reste bloqué jusqu'à son rattachement ici.</p>
+      <table><thead><tr><th>E-mail</th><th>Entreprise(s)</th><th>État</th></tr></thead>
+      <tbody>${ETAT.clients.map((x) => `<tr><td>${esc(x.email)}</td><td>${esc(x.entreprises || "—")}</td><td>${x.bloque ? '<span class="ko">Bloqué</span>' : '<span class="ok">Actif</span>'}</td></tr>`).join("") || '<tr><td colspan="3">Aucun client.</td></tr>'}</tbody></table>
+      <h3>Rattacher un client</h3>
+      <form id="formClient" class="grille">
+        <label>E-mail du client<input type="email" id="cl_email" required></label>
+        <label>Mot de passe (seulement si le compte n'existe pas encore, 6 caractères minimum)<input type="text" id="cl_mdp" minlength="6"></label>
+        <label>Entreprise<select id="cl_ent">${ETAT.entreprises.map((x) => `<option value="${esc(x.id)}">${esc(x.nom)}</option>`).join("")}<option value="__nouvelle__">+ Nouvelle entreprise…</option></select></label>
+        <label id="cl_nouvelle_bloc" style="display:none">Nom de la nouvelle entreprise<input id="cl_nouveau_nom"></label>
+        <label>Comptable qui suit l'entreprise<select id="cl_comptable">${ETAT.comptes.filter((x) => x.role === "comptable" && !x.bloque).map((x) => `<option value="${esc(x.id)}">${esc(x.email)}</option>`).join("")}</select></label>
+        <fieldset style="grid-column:1/-1"><legend>Modules activés pour cette entreprise</legend>
+          ${MODULES_CLIENT.map(([v, l]) => `<label style="display:inline-block;margin-right:18px"><input type="checkbox" class="cl_mod" value="${v}"> ${esc(l)}</label>`).join("")}
+        </fieldset>
+        <div><button type="submit" id="bclient">Enregistrer le client</button></div>
+        <div id="msgClient" style="grid-column:1/-1"></div>
+      </form>
     </section>`;
   $("formCompte").onsubmit = creerCompte;
+  $("formClient").onsubmit = rattacherClient;
+  $("cl_ent").onchange = () => { majNouvelle(); chargerModules(); };
+  majNouvelle();
+  chargerModules();
   document.querySelectorAll("button[data-bloque]").forEach((b) => b.onclick = () => basculer(b.dataset.bloque, b.dataset.val === "true"));
   document.querySelectorAll("button[data-retire]").forEach((b) => b.onclick = () => retirer(b.dataset.retire));
 }
@@ -95,6 +127,57 @@ async function creerCompte(ev) {
   if (error) { $("msgCompte").innerHTML = `<div class="msg ko">${esc(error.message)}</div>`; return; }
   await charger();
   $("principal").insertAdjacentHTML("afterbegin", `<div class="msg ok">${esc(data)}</div>`);
+}
+
+function majNouvelle() {
+  const nouvelle = $("cl_ent").value === "__nouvelle__";
+  $("cl_nouvelle_bloc").style.display = nouvelle ? "" : "none";
+}
+
+async function chargerModules() {
+  const eid = $("cl_ent").value;
+  document.querySelectorAll(".cl_mod").forEach((c) => c.checked = false);
+  if (!eid || eid === "__nouvelle__") return;
+  const { data } = await sb.from("modules_actifs").select("module,actif").eq("entreprise_id", eid);
+  (data || []).forEach((m) => {
+    const c = document.querySelector(`.cl_mod[value="${m.module}"]`);
+    if (c) c.checked = !!m.actif;
+  });
+}
+
+async function rattacherClient(ev) {
+  ev.preventDefault();
+  const email = $("cl_email").value.trim(), mdp = $("cl_mdp").value;
+  const comptable = $("cl_comptable").value;
+  const modules = [...document.querySelectorAll(".cl_mod:checked")].map((c) => c.value);
+  $("bclient").disabled = true;
+  const msg = (h) => $("msgClient").innerHTML = h;
+  try {
+    if (!comptable) throw new Error("Aucun comptable disponible : créez-en un dans la liste ci-dessus.");
+    // 1. Créer le compte si un mot de passe est donné (sans déconnecter le chef)
+    if (mdp) {
+      const { error } = await sbNouveau.auth.signUp({ email, password: mdp });
+      if (error && !/already|registered|existe/i.test(error.message)) throw new Error("Compte non créé : " + error.message);
+    }
+    // 2. Entreprise : existante ou nouvelle
+    let eid = $("cl_ent").value;
+    if (eid === "__nouvelle__") {
+      const nom = $("cl_nouveau_nom").value.trim();
+      if (!nom) throw new Error("Indiquez le nom de la nouvelle entreprise.");
+      const { data, error } = await sb.rpc("chef_creer_entreprise", { p_nom: nom, p_comptable: comptable });
+      if (error) throw new Error(error.message);
+      eid = data;
+    }
+    // 3. Rattachement : entreprise, comptable, modules
+    const { data, error } = await sb.rpc("chef_rattacher_client", { p_email: email, p_entreprise: eid, p_comptable: comptable, p_modules: modules });
+    if (error) throw new Error(error.message);
+    $("bclient").disabled = false;
+    await charger();
+    $("principal").insertAdjacentHTML("afterbegin", `<div class="msg ok">${esc(data)}</div>`);
+  } catch (err) {
+    $("bclient").disabled = false;
+    msg(`<div class="msg ko">${esc(err.message)}</div>`);
+  }
 }
 
 async function basculer(id, bloquer) {
