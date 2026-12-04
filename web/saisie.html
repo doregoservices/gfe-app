@@ -44,6 +44,12 @@ async function demarrer() {
   // Un comptable qui ouvre ce module depuis GESTION voit l'interface client de son entreprise
   const estComptable = profil[0] && ["comptable","chef_comptable","chef_cabinet"].includes(profil[0].role) && (cible.comptable_id === data.session.user.id || ["chef_comptable","chef_cabinet"].includes(profil[0].role));
   if (estComptable) { ETAT.vue = "comptable"; $("retour").style.display = "inline-block"; $("retour").href = "gestion.html?e=" + cible.id; }
+  // Module Stock requis : sans lui, l'interface de saisie n'est pas ouverte
+  const mods = await lireTout("modules_actifs", { filtre: (q) => q.eq("entreprise_id", cible.id) });
+  if (!mods.some((m) => m.module === "stock" && m.actif)) {
+    $("principal").innerHTML = `<div class="msg ko">Le module Stock n'est pas activé pour ${esc(cible.nom)}. Adressez-vous au cabinet GFE.</div>`;
+    return;
+  }
   ETAT.ent = cible;
   await chargerTout();
 }

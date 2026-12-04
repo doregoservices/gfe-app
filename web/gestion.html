@@ -9,7 +9,7 @@
 <header class="bandeau">
   <img src="charte/logo_banniere.png" alt="GFE" onerror="this.style.display='none'">
   <div class="titre" id="titre">GESTION</div>
-  <div class="droite"><span id="qui"></span><select id="choixEnt" style="display:none"></select><a class="bouton" href="comptabilite.html">Comptabilité</a><a class="bouton" href="stock.html">Stock</a><a class="bouton" href="rh.html">Paie et RH</a><a class="bouton" href="index.html">Clients et comptes</a><button id="deco">Déconnexion</button></div>
+  <div class="droite"><span id="qui"></span><select id="choixEnt" style="display:none"></select><a class="bouton" href="comptabilite.html">Comptabilité</a><a class="bouton" id="lienStock" href="stock.html">Stock</a><a class="bouton" id="lienRh" href="rh.html">Paie et RH</a><a class="bouton" id="lienComptes" href="comptes.html">Comptes et clients</a><button id="deco">Déconnexion</button></div>
 </header>
 <main id="principal"><p class="petit">Chargement…</p></main>
 <script type="module">
@@ -35,6 +35,7 @@ async function demarrer() {
   if (!profil[0] || !["comptable","chef_comptable","chef_cabinet"].includes(profil[0].role) || profil[0].bloque) {
     $("principal").innerHTML = `<div class="msg ko">Cette interface est réservée au comptable. Rendez-vous sur l'<a href="saisie.html">interface de saisie</a>.</div>`; return;
   }
+  if (!["chef_comptable","chef_cabinet"].includes(profil[0].role)) $("lienComptes").style.display = "none";
   const ents = await lireTout("entreprises", { ordre: "nom" });
   const sel = $("choixEnt"); sel.style.display = "inline-block";
   sel.innerHTML = ents.map((e) => `<option value="${e.id}">${esc(e.nom)}</option>`).join("");
@@ -43,6 +44,11 @@ async function demarrer() {
   if (!ents.length) { $("principal").innerHTML = "<p>Aucune entreprise. Créez-en depuis « Clients et comptes ».</p>"; return; }
   ETAT.eid = (demande && ents.some((e) => e.id === demande)) ? demande : ents[0].id;
   sel.value = ETAT.eid;
+  // Boutons Stock et Paie et RH seulement si le module est activé pour cette entreprise
+  const mods = await lireTout("modules_actifs", { filtre: (q) => q.eq("entreprise_id", ETAT.eid) });
+  const actif = (m) => mods.some((x) => x.module === m && x.actif);
+  $("lienStock").style.display = actif("stock") ? "" : "none";
+  $("lienRh").style.display = actif("rh_paie") ? "" : "none";
   await charger();
 }
 
