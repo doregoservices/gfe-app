@@ -194,6 +194,18 @@ export const STYLE = `
   tr.annule td:not(.ctl):not(.act){color:#777;text-decoration:line-through} tr.annule td.ctl{color:#555;font-weight:normal} td.act{white-space:nowrap}
   dialog{border:0;border-radius:6px;padding:20px;box-shadow:0 4px 24px rgba(0,0,0,.25)} dialog::backdrop{background:rgba(27,26,60,.45)}
   .bandeau-cible{background:#fff4d6;border:1px solid #e0b64a;padding:6px 12px;font-size:13px;margin:0 0 10px}
+  @media (max-width:720px){
+    main{padding:10px} header.bandeau{padding:10px 12px;gap:8px}
+    header.bandeau img{height:34px} header.bandeau .titre{font-size:16px}
+    header.bandeau .droite{margin-left:0;flex-wrap:wrap;gap:6px;font-size:12px;width:100%}
+    header.bandeau button,header.bandeau a.bouton{padding:6px 8px;font-size:12px}
+    nav.onglets{padding:6px} nav.onglets button{padding:6px 8px;font-size:13px}
+    table{display:block;overflow-x:auto;white-space:nowrap;max-width:100%}
+    input,select,textarea{max-width:100%;font-size:16px}
+    .grille{grid-template-columns:1fr} .ligne-matiere{grid-template-columns:1fr}
+    .kpi{min-width:0;width:calc(50% - 14px)}
+    dialog{max-width:95vw} .carte-connexion{margin:24px 12px}
+  }
   @media print{header.bandeau,nav.onglets,.noprint{display:none}}
 `;
 
