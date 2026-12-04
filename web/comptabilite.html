@@ -9,7 +9,7 @@
 <header class="bandeau">
   <img src="charte/logo_banniere.png" alt="GFE" onerror="this.style.display='none'">
   <div class="titre" id="titre">COMPTABILITÉ</div>
-  <div class="droite"><span id="qui"></span><select id="choixEnt" style="display:none"></select><a class="bouton" href="comptes.html">Comptes</a><a class="bouton" href="rh.html">Paie et RH</a><a class="bouton" href="gestion.html">← GESTION</a><button id="deco">Déconnexion</button></div>
+  <div class="droite"><span id="qui"></span><select id="choixEnt" style="display:none"></select><a class="bouton" id="lienSaisieC" href="saisie.html" style="display:none">Saisie</a><a class="bouton" href="comptes.html">Comptes</a><a class="bouton" href="rh.html">Paie et RH</a><a class="bouton" href="gestion.html">← GESTION</a><button id="deco">Déconnexion</button></div>
 </header>
 <main id="principal"><p class="petit">Chargement…</p></main>
 <script type="module">
@@ -53,6 +53,11 @@ async function charger() {
     lireTout("modules_actifs", { filtre: (q) => q.eq("entreprise_id", eid) }),
   ]);
   ETAT.comptaActif = ETAT.mods.some((m) => m.module === "comptabilite" && m.actif);
+  // Lien vers la saisie de l'entreprise (comptables), seulement si le module Stock est activé
+  if (ETAT.mods.some((m) => m.module === "stock" && m.actif)) {
+    $("lienSaisieC").href = "saisie.html?e=" + encodeURIComponent(eid);
+    $("lienSaisieC").style.display = "inline-block";
+  }
   if (!ETAT.comptaActif) {
     if (!["chef_comptable", "chef_cabinet"].includes(ETAT.role)) { location.replace("index.html"); return; }
     ETAT.onglet = "plan";

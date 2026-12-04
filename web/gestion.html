@@ -57,6 +57,7 @@ async function dessiner() {
   const q = "?e=" + encodeURIComponent(ETAT.eid);
   const tuiles = [];
   if (actif("stock")) tuiles.push(["Stock", "stock.html" + q, "Articles, achats, ventes, production et stock."]);
+  if (actif("stock")) tuiles.push(["Saisie", "saisie.html" + q, "Saisie des opérations de l'entreprise (interface client)."]);
   if (actif("comptabilite") || ETAT.chef) tuiles.push(["Comptabilité", "comptabilite.html" + q, "Opérations, journaux, balance, tiers et modules."]);
   if (actif("rh_paie") || ETAT.chef) tuiles.push(["Paie et RH", "rh.html", "Salariés, bulletins et calculs de paie."]);
   if (ETAT.chef) tuiles.push(["Comptes et clients", "comptes.html", "Comptes du cabinet, clients et rattachements."]);
