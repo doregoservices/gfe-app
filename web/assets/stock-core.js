@@ -154,7 +154,8 @@ export function formulaireConnexion(conteneur, surOk) {
     $("cx-err").textContent = "";
     const { error } = await sb.auth.signInWithPassword({ email: $("cx-email").value.trim(), password: $("cx-mdp").value });
     if (error) { $("cx-err").textContent = "Connexion refusée : " + error.message; return; }
-    surOk();
+    // Après connexion, on passe toujours par l'accueil : il envoie chacun vers son écran
+    location.replace("index.html");
   };
 }
 
