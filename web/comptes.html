@@ -58,11 +58,13 @@ function dessiner() {
   const roles = cabinet ? [["chef_comptable", "Chef comptable"], ["comptable", "Comptable"]] : [["comptable", "Comptable"]];
   const lignes = ETAT.comptes.map((c) => {
     const estMoi = c.id === ETAT.moi;
-    const protege = c.role === "chef_cabinet" || (c.role === "chef_comptable" && !cabinet);
+    // Le chef du cabinet ne peut pas être bloqué. Retirer un chef (comptable) est réservé au chef du cabinet.
+    const protege = c.role === "chef_cabinet";
+    const pasDeRetrait = c.role === "chef_comptable" && !cabinet;
     const etat = c.bloque ? '<span class="ko">Bloqué</span>' : '<span class="ok">Actif</span>';
     const actions = protege || estMoi ? '<span class="petit">—</span>' : `
       <button data-bloque="${esc(c.id)}" data-val="${c.bloque ? "false" : "true"}">${c.bloque ? "Débloquer" : "Bloquer"}</button>
-      <button data-retire="${esc(c.id)}">Retirer le rôle</button>`;
+      ${pasDeRetrait ? "" : `<button data-retire="${esc(c.id)}">Retirer le rôle</button>`}`;
     return `<tr><td>${esc(c.email)}${estMoi ? " (vous)" : ""}</td><td>${esc(LIBELLE[c.role] || c.role)}</td><td>${etat}</td><td>${actions}</td></tr>`;
   }).join("");
   $("principal").innerHTML = `
