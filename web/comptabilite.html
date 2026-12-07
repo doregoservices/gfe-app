@@ -335,12 +335,13 @@ function blocPlan() {
       <td><input class="plan-lib" data-num="${esc(p.numero_interne)}" data-orig="${esc(p.libelle)}" value="${esc(p.libelle)}" style="width:100%;min-width:220px"></td>
       <td>${esc(p.classe || "")}</td>
       <td><input class="plan-nat" list="natures" data-num="${esc(p.numero_interne)}" data-orig="${esc(p.nature || "")}" value="${esc(p.nature || "")}" style="width:140px"></td>
-      <td><input type="number" step="1" class="solde-ouv" data-num="${esc(p.numero_interne)}" data-orig="${Number(p.solde_ouverture || 0)}" value="${Number(p.solde_ouverture || 0)}" style="width:140px;text-align:right"></td></tr>`).join("");
+      <td><input type="number" step="1" class="solde-ouv" data-num="${esc(p.numero_interne)}" data-orig="${Number(p.solde_ouverture || 0)}" value="${Number(p.solde_ouverture || 0)}" style="width:140px;text-align:right"></td>
+      <td><button class="danger" data-supp="${esc(p.numero_interne)}" data-aff="${esc(p.numero_affiche)}">Supprimer</button></td></tr>`).join("");
   return `<h3>Plan de comptes (${ETAT.plan.length} comptes)</h3>
     <p><input id="recherchePlan" type="search" placeholder="Rechercher un compte (numéro ou libellé)" style="width:100%;max-width:420px"></p>
     <datalist id="natures">${natures.map((n) => `<option value="${esc(n)}">`).join("")}</datalist>
     <p class="petit">Solde d'ouverture : positif = débit (+), négatif = crédit (−). Il alimente la Balance, les soldes de caisse et de banque de la saisie, et le compte du dirigeant.</p>
-    <div style="overflow-x:auto"><table id="tabPlan"><thead><tr><th>Numéro</th><th>Libellé</th><th>Classe</th><th>Nature</th><th>Solde d'ouverture (F)</th></tr></thead><tbody>${lignes}</tbody></table></div>
+    <div style="overflow-x:auto"><table id="tabPlan"><thead><tr><th>Numéro</th><th>Libellé</th><th>Classe</th><th>Nature</th><th>Solde d'ouverture (F)</th><th></th></tr></thead><tbody>${lignes}</tbody></table></div>
     <p><button id="savePlan" class="principal">Enregistrer les modifications du plan</button></p>
     <h3>Créer un compte</h3>
     <form id="formCompte" class="grille">
@@ -360,6 +361,14 @@ function brancherPlan() {
     document.querySelectorAll("#tabPlan tbody tr").forEach((tr) => tr.style.display = !q || tr.dataset.recherche.includes(q) ? "" : "none");
   };
   const sp = $("savePlan"); if (sp) sp.onclick = enregistrerPlan;
+  document.querySelectorAll("[data-supp]").forEach((b) => b.onclick = async () => {
+    if (!confirm(`Supprimer le compte ${b.dataset.aff} ? Ce n'est possible que s'il n'a aucun mouvement ni usage.`)) return;
+    try {
+      await rpc("supprimer_compte", { eid: ETAT.ent.id, num: b.dataset.supp });
+      ETAT.flash = `Compte ${b.dataset.aff} supprimé.`;
+    } catch (err) { ETAT.flash = "ERREUR : " + err.message; }
+    await charger(); ETAT.onglet = "plan";
+  });
   const fc = $("formCompte"); if (fc) fc.onsubmit = creerCompte;
 }
 
