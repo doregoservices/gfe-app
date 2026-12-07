@@ -351,7 +351,9 @@ async function enregistrerSoldes() {
 // ---- Compte du dirigeant (feuille COMPTE_DIRIGEANT) ----
 function vueDirigeant() {
   const { res } = calculerSaisies(ETAT.saisies, ETAT.types, ETAT.plan, ETAT.param);
-  const { lignes, solde, exclues } = compteDirigeant(ETAT.saisies, res);
+  const compteDir = (ETAT.param && ETAT.param.proprietaire) || "46210000";
+  const ouverture = Number((ETAT.plan.find((x) => x.numero_interne === compteDir) || {}).solde_ouverture || 0);
+  const { lignes, solde, exclues } = compteDirigeant(ETAT.saisies, res, ouverture);
   const nature = { REM: "Remise de fonds au dirigeant", VER: "Versement du dirigeant" };
   const corps = lignes.map((d, i) => `<tr><td>${i + 1}</td><td>${esc(d.s.date_operation)}</td><td>${esc(d.s.libelle)}</td><td>${esc(nature[d.s.type_code])}</td>
       <td>${esc(d.s.mode || "")}</td><td style="text-align:right">${F(d.s.montant)}</td><td style="text-align:right">${F(d.effet)}</td>
@@ -359,6 +361,7 @@ function vueDirigeant() {
       <td style="text-align:right">${d.s.type_code === "VER" ? F(d.apport) : ""}</td></tr>`).join("");
   return `<h2>Compte du dirigeant</h2>
     <p><strong>Solde du dirigeant à ce jour : ${F(solde)} F</strong> (+ : il doit à l'entreprise ; − : l'entreprise lui doit)</p>
+    <p class="petit">Solde d'ouverture du compte ${esc(compteDir)} : ${F(ouverture)} F. Il vient du plan comptable : il compte dans le solde, mais il n'est pas comptabilisé une seconde fois.</p>
     <p class="petit">Remises et versements saisis par le client dans SAISIE, uniquement les lignes retenues (résultat OK ou comptabilisée). Cet écran n'écrit rien dans les journaux.
       ${exclues.length ? `${exclues.length} ligne(s) non retenue(s) (bloquée ou en erreur) : elles n'entrent pas dans le compte.` : ""}</p>
     <div style="overflow-x:auto"><table id="tabDir"><thead><tr><th>N°</th><th>Date</th><th>Libellé</th><th>Nature</th><th>Mode</th><th>Montant (F)</th><th>Effet sur le solde (+ = il doit)</th><th>Solde cumulé</th><th>Dont restitution</th><th>Dont apport automatique</th></tr></thead>

@@ -219,8 +219,8 @@ export function calculerSaisies(saisies, types, plan, param) {
   const typeDe = (c) => types.find((t) => t.code === c) || {};
   const p = param || {};
   const ouv = (n) => Number((plan.find((x) => x.numero_interne === n) || {}).solde_ouverture || 0);
-  const compte = { caisse: p.caisse || "57110000", banque: p.banque || "52110000" };
-  const solde = { caisse: ouv(compte.caisse), banque: ouv(compte.banque), dirig: 0 }; // le dirigeant = somme des effets (feuille COMPTE_DIRIGEANT)
+  const compte = { caisse: p.caisse || "57110000", banque: p.banque || "52110000", dirig: p.proprietaire || "46210000" };
+  const solde = { caisse: ouv(compte.caisse), banque: ouv(compte.banque), dirig: ouv(compte.dirig) }; // ouverture du plan, déjà comptabilisée : elle compte, sans nouvelle écriture
   const nomCle = { caisse: "Caisse", banque: "Banque" };
   const effet = (s) => {
     const m = Number(s.montant), c = s.mode === "Banque" ? "banque" : "caisse";
@@ -297,11 +297,11 @@ export function rendreTriable(table) {
 // Effet : remise (REM) = + (il doit à l'entreprise) ; versement (VER) = − (l'entreprise lui doit).
 // Seules les lignes retenues (résultat OK ou comptabilisée) entrent dans le compte.
 // Versement : restitution = part qui réduit ce qu'il doit ; apport automatique = le reste.
-export function compteDirigeant(saisies, res) {
+export function compteDirigeant(saisies, res, ouverture = 0) {
   const lignes = saisies
     .filter((s) => (s.type_code === "REM" || s.type_code === "VER") && res[s.id] && ["OK", "COMPTABILISÉE"].includes(res[s.id].etat))
     .sort((a, b) => ((a.date_operation + a.saisi_le) > (b.date_operation + b.saisi_le) ? 1 : -1));
-  let cumul = 0;
+  let cumul = Number(ouverture || 0);
   const detail = lignes.map((s) => {
     const montant = Number(s.montant);
     const effet = s.type_code === "REM" ? montant : -montant;
@@ -312,5 +312,5 @@ export function compteDirigeant(saisies, res) {
     return { s, effet, cumul, restitution, apport };
   });
   const exclues = saisies.filter((s) => (s.type_code === "REM" || s.type_code === "VER") && res[s.id] && !["OK", "COMPTABILISÉE"].includes(res[s.id].etat));
-  return { lignes: detail, solde: cumul, exclues };
+  return { lignes: detail, solde: cumul, exclues, ouverture: Number(ouverture || 0) };
 }
