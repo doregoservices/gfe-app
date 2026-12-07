@@ -18,7 +18,7 @@ const { sb, $, esc, F, Q, num, txt, rpc, lireTout, aujourdhui, injecterStyle, fo
   couts, stockParArticleSite, etatStock, controleArticles, periode, coutMoyenAchats } = C;
 injecterStyle();
 
-const ETAT = { eid: null, d: null, mvts: null, onglet: "ACCUEIL", flash: "", edition: null, dateRef: aujourdhui(), typePeriode: "Mois" };
+const ETAT = { eid: null, d: null, mvts: null, onglet: ["PARAM"].includes(new URLSearchParams(location.search).get("o")) ? "PARAM" : "ACCUEIL", flash: "", edition: null, dateRef: aujourdhui(), typePeriode: "Mois" };
 const ONGLETS = ["ACCUEIL", "PARAM", "SITES", "COMMERCIAUX", "FAMILLES", "ARTICLES", "NOMENCLATURE", "STOCK", "POINTS", "IMP"];
 const NATURES = ["Matière première", "Produit fini", "Marchandise", "Autre stockable"];
 const TYPES_SITE = ["Usine", "Point de vente", "Dépôt"];

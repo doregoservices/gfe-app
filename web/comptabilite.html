@@ -14,10 +14,10 @@
 <main id="principal"><p class="petit">Chargement…</p></main>
 <script type="module">
 import * as C from "./assets/stock-core.js";
-const { sb, $, esc, F, rpc, lireTout, injecterStyle, formulaireConnexion } = C;
+const { sb, $, esc, F, rpc, lireTout, injecterStyle, formulaireConnexion, calculerSaisies, rendreTriable } = C;
 injecterStyle();
 
-const ETAT = { ent: null, role: null, corr: null, onglet: "ops", journal: "VT", ops: [], types: [], plan: [], tiers: [], mods: [] };
+const ETAT = { ent: null, role: null, corr: null, onglet: "ops", journal: "VT", ops: [], types: [], plan: [], tiers: [], mods: [], saisies: [], param: {} };
 const ROLES_COMPTA = ["comptable", "chef_comptable", "chef_cabinet"];
 const JOURNAUX = { CA: "Caisse", BQ: "Banque", AC: "Achats", VT: "Ventes", OD: "Opérations diverses", PA: "Paie (alimenté par Paie et RH)" };
 
@@ -45,13 +45,16 @@ async function demarrer() {
 async function charger() {
   const eid = ETAT.ent.id;
   $("titre").textContent = "COMPTABILITÉ — " + ETAT.ent.nom;
-  [ETAT.types, ETAT.plan, ETAT.tiers, ETAT.ops, ETAT.mods] = await Promise.all([
+  [ETAT.types, ETAT.plan, ETAT.tiers, ETAT.ops, ETAT.mods, ETAT.saisies, ETAT.param] = await Promise.all([
     lireTout("types_operation", { ordre: "code" }),
     lireTout("plan_comptes", { filtre: (q) => q.eq("entreprise_id", eid), ordre: "numero_interne" }),
     lireTout("tiers", { filtre: (q) => q.eq("entreprise_id", eid), ordre: "nom" }),
     lireTout("operations", { filtre: (q) => q.eq("entreprise_id", eid), ordre: "date_operation" }),
     lireTout("modules_actifs", { filtre: (q) => q.eq("entreprise_id", eid) }),
+    lireTout("saisies_client_compta", { filtre: (q) => q.eq("entreprise_id", eid), ordre: "saisi_le" }),
+    lireTout("parametres_entreprise", { filtre: (q) => q.eq("entreprise_id", eid) }),
   ]);
+  ETAT.param = ETAT.param[0] || {};
   ETAT.comptaActif = ETAT.mods.some((m) => m.module === "comptabilite" && m.actif);
   // Lien vers la saisie de l'entreprise (comptables), seulement si le module Stock est activé
   if (ETAT.mods.some((m) => (m.module === "stock" || m.module === "comptabilite") && m.actif)) {
@@ -67,19 +70,24 @@ async function charger() {
 
 function onglets() {
   const liste = ETAT.comptaActif
-    ? [["ops", "Opérations"], ["jrn", "Journaux"], ["bal", "Balance"], ["tiers", "Tiers"], ["plan", "Plan et modules"]]
+    ? [["ops", "Opérations"], ["saisies", "Saisies du client"], ["jrn", "Journaux"], ["bal", "Balance"], ["tiers", "Tiers"], ["param", "Paramètres"], ["plan", "Plan et modules"]]
     : [["plan", "Plan et modules"]];
   return `<nav class="onglets">${liste.map(([k, l]) => `<button data-o="${k}" class="${ETAT.onglet === k ? "actif" : ""}">${l}</button>`).join("")}</nav>`;
 }
 
 function dessiner() {
-  const corps = { ops: vueOps, jrn: vueJournaux, bal: vueBalance, tiers: vueTiers, plan: vuePlan }[ETAT.onglet]();
-  $("principal").innerHTML = onglets() + `<section class="bloc">${corps}</section>`;
+  const corps = { ops: vueOps, saisies: vueSaisies, jrn: vueJournaux, bal: vueBalance, tiers: vueTiers, param: vueParam, plan: vuePlan }[ETAT.onglet]();
+  const message = ETAT.flash ? `<div class="msg ${ETAT.flash.startsWith("ERREUR") ? "ko" : "ok"}">${esc(ETAT.flash)}</div>` : "";
+  ETAT.flash = null;
+  $("principal").innerHTML = onglets() + message + `<section class="bloc">${corps}</section>`;
   document.querySelectorAll("nav.onglets button").forEach((b) => b.onclick = () => { ETAT.onglet = b.dataset.o; dessiner(); });
   const j = $("choixJournal"); if (j) j.onchange = async () => { ETAT.journal = j.value; await dessinerJournal(); };
   const f = $("formTiers"); if (f) f.onsubmit = ajouterTiers;
   const pi = $("initPlan"); if (pi) pi.onclick = initialiserPlan;
   const em = $("enregistrerModules"); if (em) em.onclick = enregistrerModulesEnt;
+  if (ETAT.onglet === "ops" || ETAT.onglet === "saisies") rendreTriable(document.querySelector(ETAT.onglet === "ops" ? "#tabOps" : "#tabSaisies"));
+  if (ETAT.onglet === "saisies") brancherSaisies();
+  if (ETAT.onglet === "param") { const f = $("formParam"); if (f) f.onsubmit = enregistrerParam; }
   if (ETAT.onglet === "jrn") dessinerJournal();
   if (ETAT.onglet === "bal") dessinerBalance();
   if (ETAT.onglet === "ops") {
@@ -97,7 +105,7 @@ function vueOps() {
   return `<h2>Opérations saisies (${ETAT.ops.length})</h2>
     <p class="petit">Chaque opération est répartie automatiquement dans les journaux (onglets Journaux et Balance). Une correction se fait directement ici ; chaque modification est enregistrée automatiquement dans l'historique.</p>
     ${ETAT.corr ? formulaireCorrection() : ""}
-    <table><thead><tr><th>Date</th><th>Type</th><th>Mode</th><th>Libellé</th><th>Tiers</th><th>Montant</th><th>Pièce</th><th></th></tr></thead>
+    <table id="tabOps"><thead><tr><th>Date</th><th>Type</th><th>Mode</th><th>Libellé</th><th>Tiers</th><th>Montant</th><th>Pièce</th><th></th></tr></thead>
     <tbody>${lignes || '<tr><td colspan="8">Aucune opération.</td></tr>'}</tbody></table>
     <h3>Historique des modifications</h3><div id="historique"><p class="petit">Chargement…</p></div>`;
 }
@@ -237,6 +245,84 @@ async function enregistrerModulesEnt() {
   if (error) { alert(error.message); return; }
   await charger(); ETAT.onglet = "plan"; dessiner();
 }
+
+// ---- Saisies du client : validation, comptabilisation et rejet (espace comptable) ----
+function vueSaisies() {
+  const { res } = calculerSaisies(ETAT.saisies, ETAT.types, ETAT.plan, ETAT.param);
+  const types = Object.fromEntries(ETAT.types.map((t) => [t.code, t.libelle]));
+  const nomTiers = Object.fromEntries(ETAT.tiers.map((t) => [t.id, t.nom]));
+  const plan = ETAT.plan.map((p) => `<option value="${esc(p.numero_interne)}">${esc(p.numero_affiche)} – ${esc(p.libelle)}</option>`).join("");
+  const ENT = { en_attente: "En attente", validee: "Validée", rejetee: "Rejetée" };
+  const lignes = ETAT.saisies.slice().reverse().map((s, i) => {
+    const r = res[s.id] || { etat: "", raison: "" };
+    const couleur = ["OK", "COMPTABILISÉE", "REJETÉE"].includes(r.etat) ? "" : ' style="color:#b00020;font-weight:600"';
+    let actions = "";
+    if (s.statut === "en_attente") {
+      const infoType = ETAT.types.find((t) => t.code === s.type_code) || {};
+      const besoinCat = infoType.categorie_requise === 1 && !s.categorie;
+      actions = `${besoinCat ? `<select data-catv="${esc(s.id)}"><option value="">Catégorie…</option>${plan}</select> ` : ""}
+        <button data-vali="${esc(s.id)}">Comptabiliser</button> <button data-dev="${esc(s.id)}">Déverrouiller</button> <button class="danger" data-rejc="${esc(s.id)}">Rejeter</button>`;
+    }
+    return `<tr><td>${ETAT.saisies.length - i}</td><td>${esc(s.date_operation)}</td><td>${esc(types[s.type_code] || s.type_code)}</td><td>${esc(s.mode || "")}</td>
+      <td>${esc(s.libelle)}</td><td>${esc(new Date(s.saisi_le).toLocaleString("fr-FR"))}</td><td>${s.deverrouille ? "OUI" : ""}</td>
+      <td>${esc(nomTiers[s.tiers_id] || "")}</td><td style="text-align:right">${F(s.montant)}</td><td>${esc(s.piece || "")}</td>
+      <td>${esc(s.justificatif || "")}</td><td>${esc(s.observation || "")}</td><td>${s.valide_client ? "OUI" : ""}</td>
+      <td${couleur}>${esc(r.etat)} — ${esc(r.raison)}</td><td>${esc(ENT[s.statut] || s.statut)}${s.motif_rejet ? " : " + esc(s.motif_rejet) : ""}</td>
+      <td class="act">${actions}</td></tr>`;
+  }).join("");
+  return `<h2>Saisies du client (${ETAT.saisies.length})</h2>
+    <p class="petit">Le client saisit dans SAISIE. Vous validez ici : « Comptabiliser » crée l'opération dans les journaux (la catégorie se choisit si la saisie n'en a pas) ; « Déverrouiller » permet au client de corriger la ligne ; « Rejeter » demande un motif.</p>
+    <table id="tabSaisies"><thead><tr><th>N°</th><th>Date</th><th>Type</th><th>Mode</th><th>Libellé</th><th>Saisi le</th><th>Déverrouillé</th><th>Tiers</th><th>Montant</th><th>Pièce</th><th>Justificatif</th><th>Observation</th><th>Valider (client)</th><th>Résultat</th><th>Traitement</th><th>Actions</th></tr></thead>
+    <tbody>${lignes || '<tr><td colspan="16">Aucune saisie du client.</td></tr>'}</tbody></table>`;
+}
+
+function brancherSaisies() {
+  const traiter = (action, ok) => async () => {
+    try { await action(); ETAT.flash = ok; } catch (err) { ETAT.flash = "ERREUR : " + err.message; }
+    await charger(); ETAT.onglet = "saisies";
+  };
+  document.querySelectorAll("[data-vali]").forEach((b) => b.onclick = () => {
+    const sel = document.querySelector(`[data-catv="${b.dataset.vali}"]`);
+    return traiter(() => rpc("valider_saisie_client", { sid: b.dataset.vali, p_categorie: sel ? (sel.value || null) : null }), "Opération comptabilisée.")();
+  });
+  document.querySelectorAll("[data-dev]").forEach((b) => b.onclick = traiter(() => rpc("deverrouiller_saisie_client", { sid: b.dataset.dev }), "Ligne déverrouillée : le client peut la corriger."));
+  document.querySelectorAll("[data-rejc]").forEach((b) => b.onclick = () => {
+    const motif = prompt("Motif du rejet (obligatoire) :");
+    if (!motif || !motif.trim()) return;
+    return traiter(() => rpc("rejeter_saisie_client", { sid: b.dataset.rejc, motif: motif.trim() }), "Saisie rejetée.")();
+  });
+}
+
+// ---- Paramètres de la comptabilité : période ouverte et comptes de trésorerie ----
+function vueParam() {
+  const p = ETAT.param || {};
+  return `<h2>Paramètres de la comptabilité</h2>
+    <p class="petit">Ces réglages sont visibles par le client dans SAISIE. La période ouverte fixe les dates acceptées pour les saisies du client.</p>
+    <form id="formParam" class="grille">
+      <div><label>Saisie ouverte du</label><input id="pr-deb" type="date" value="${esc(p.saisie_debut || "")}"></div>
+      <div><label>au</label><input id="pr-fin" type="date" value="${esc(p.saisie_fin || "")}"></div>
+      <div><label>Compte de caisse</label><input id="pr-caisse" value="${esc(p.caisse || "57110000")}"></div>
+      <div><label>Compte de banque</label><input id="pr-banque" value="${esc(p.banque || "52110000")}"></div>
+      <div><label>Compte du dirigeant</label><input id="pr-dirig" value="${esc(p.proprietaire || "46210000")}"></div>
+      <div><label>Plafond espèces (F)</label><input id="pr-plafond" type="number" min="0" value="${esc(p.plafond_especes ?? 250000)}"></div>
+      <div style="align-self:end"><button class="principal" type="submit">Enregistrer les paramètres</button></div>
+    </form><p id="pr-msg"></p>`;
+}
+
+async function enregistrerParam(ev) {
+  ev.preventDefault();
+  try {
+    await rpc("definir_periode_saisie", { eid: ETAT.ent.id, debut: $("pr-deb").value || null, fin: $("pr-fin").value || null });
+    const { error } = await sb.from("parametres_entreprise").update({
+      caisse: $("pr-caisse").value.trim(), banque: $("pr-banque").value.trim(),
+      proprietaire: $("pr-dirig").value.trim(), plafond_especes: Number($("pr-plafond").value),
+    }).eq("entreprise_id", ETAT.ent.id);
+    if (error) throw new Error(error.message);
+    ETAT.flash = "Paramètres enregistrés.";
+  } catch (err) { ETAT.flash = "ERREUR : " + err.message; }
+  await charger(); ETAT.onglet = "param";
+}
+
 
 demarrer();
 </script>

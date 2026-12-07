@@ -14,7 +14,7 @@
 <main id="principal"><p class="petit">Chargement…</p></main>
 <script type="module">
 import * as C from "./assets/stock-core.js";
-const { sb, $, esc, F, rpc, lireTout, aujourdhui, injecterStyle, formulaireConnexion } = C;
+const { sb, $, esc, F, rpc, lireTout, aujourdhui, injecterStyle, formulaireConnexion, rendreTriable } = C;
 injecterStyle();
 
 const ETAT = { ent: null, types: [], plan: [], tiers: [], ops: [] };
@@ -95,12 +95,13 @@ function dessiner() {
     </section>
     <section class="bloc">
       <h2>Opérations enregistrées</h2>
-      <table><thead><tr><th>Date</th><th>Type</th><th>Mode</th><th>Libellé</th><th>Tiers</th><th>Montant</th><th>Pièce</th></tr></thead>
+      <table id="tabOpsPage"><thead><tr><th>Date</th><th>Type</th><th>Mode</th><th>Libellé</th><th>Tiers</th><th>Montant</th><th>Pièce</th></tr></thead>
       <tbody>${lignes || '<tr><td colspan="7">Aucune opération.</td></tr>'}</tbody></table>
     </section>`;
   $("typ").onchange = majChamps;
   $("formOp").onsubmit = enregistrer;
   majChamps();
+  rendreTriable(document.getElementById("tabOpsPage"));
 }
 
 function majChamps() {

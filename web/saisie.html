@@ -83,10 +83,10 @@ async function chargerTout() {
 
 function onglets() {
   const e = ETAT.ent;
-  if (ETAT.module === "compta") return ["SAISIE", "TIERS", "TYPES", "AIDE"];
+  if (ETAT.module === "compta") return ["SAISIE", "TIERS", "PARAMÈTRES", "AIDE"];
   const liste = [];
   if (e.type_activite !== "commerce") liste.push("PRODUCTION");
-  liste.push("VENTE", "ACHAT", "AUTRES");
+  liste.push("VENTE", "ACHAT", "AUTRES", "PARAMÈTRES");
   return liste;
 }
 
@@ -112,7 +112,7 @@ async function dessiner() {
     if (b.dataset.ann) { const [table, id] = b.dataset.ann.split("|"); return annulerLigne(table, id); }
     return enregistrerAnalyse(b.dataset.an);
   };
-  await ({ SAISIE: ecranCompta, TIERS: ecranTiers, TYPES: ecranTypes, AIDE: ecranAide, PRODUCTION: ecranProduction, VENTE: ecranVente, ACHAT: ecranAchat, AUTRES: ecranAutres })[ETAT.onglet]();
+  await ({ SAISIE: ecranCompta, TIERS: ecranTiers, "PARAMÈTRES": ecranParametres, AIDE: ecranAide, PRODUCTION: ecranProduction, VENTE: ecranVente, ACHAT: ecranAchat, AUTRES: ecranAutres })[ETAT.onglet]();
   if (ETAT.flash) { $("contenu").insertAdjacentHTML("afterbegin", ETAT.flash); ETAT.flash = null; }
 }
 
@@ -151,37 +151,9 @@ async function chargerCompta() {
   Object.assign(ETAT, { types, plan, tiers, saisiesC: saisies, param: param[0] || {} });
 }
 
-// Effet d'une ligne sur les soldes : caisse, banque (selon le mode) et dirigeant
-function effet(s) {
-  const m = Number(s.montant), c = s.mode === "Banque" ? "banque" : "caisse";
-  if (s.type_code === "RETB") return [{ cle: "banque", delta: -m }, { cle: "caisse", delta: m }];
-  if (s.type_code === "VERB") return [{ cle: "caisse", delta: -m }, { cle: "banque", delta: m }];
-  if (s.type_code === "REM") return [{ cle: c, delta: -m }, { cle: "dirig", delta: m }];
-  if (s.type_code === "VER") return [{ cle: c, delta: m }, { cle: "dirig", delta: -m }];
-  if (["DC", "REG", "SAL", "CNPS", "ITS", "AVA", "AUT"].includes(s.type_code)) return [{ cle: c, delta: -m }];
-  if (["VC", "ENC"].includes(s.type_code)) return [{ cle: c, delta: m }];
-  return []; // ventes et achats à crédit : aucun effet sur la trésorerie
-}
-
-// Soldes et résultat de chaque ligne, dans l'ordre chronologique (comme la feuille)
+// Soldes et résultat (OK, BLOQUÉ avec raison, ERREUR avec raison) : logique partagée avec la comptabilité
 function calculer() {
-  const p = ETAT.param || {};
-  const ouv = (n) => Number((ETAT.plan.find((x) => x.numero_interne === n) || {}).solde_ouverture || 0);
-  const compte = { caisse: p.caisse || "57110000", banque: p.banque || "52110000", dirig: p.proprietaire || "46210000" };
-  const solde = { caisse: ouv(compte.caisse), banque: ouv(compte.banque), dirig: ouv(compte.dirig) };
-  const ordre = ETAT.saisiesC.slice().sort((a, b) => (a.date_operation + a.saisi_le > b.date_operation + b.saisi_le ? 1 : -1));
-  const res = {};
-  for (const s of ordre) {
-    const t = typeDe(s.type_code);
-    if (s.statut === "rejetee") { res[s.id] = "REJETÉE"; continue; }
-    if (!t.code || !(Number(s.montant) > 0) || (t.mode_requis === 1 && !s.mode) || (t.tiers === 1 && !s.tiers_id)) { res[s.id] = "ERREUR"; continue; }
-    const eff = effet(s);
-    const bloque = eff.some((x) => x.cle !== "dirig" && solde[x.cle] + x.delta < 0);
-    if (bloque) { res[s.id] = "BLOQUÉ"; continue; }
-    eff.forEach((x) => (solde[x.cle] += x.delta));
-    res[s.id] = "OK";
-  }
-  return { res, solde };
+  return C.calculerSaisies(ETAT.saisiesC, ETAT.types, ETAT.plan, ETAT.param);
 }
 
 // Onglet SAISIE : soldes, formulaire (saisie ou modification), tableau de la feuille
@@ -193,39 +165,30 @@ async function ecranCompta() {
   const plan = ETAT.plan.map((p) => `<option value="${esc(p.numero_interne)}">${esc(p.numero_affiche)} – ${esc(p.libelle)}</option>`).join("");
   const p = ETAT.param || {};
   const comptable = ETAT.vue === "comptable";
+  const rendreTriable = C.rendreTriable;
   const edition = ETAT.editId ? ETAT.saisiesC.find((x) => x.id === ETAT.editId) : null;
   const ouvert = p.saisie_debut || p.saisie_fin ? `du ${dateFr(p.saisie_debut) || "—"} au ${dateFr(p.saisie_fin) || "—"}` : "non définie";
 
   const ligne = (s) => {
-    const r = res[s.id];
-    const couleur = r === "OK" || r === "REJETÉE" ? "" : ' style="color:#b00020;font-weight:600"';
+    const r = res[s.id] || { etat: "", raison: "" };
+    const couleur = r.etat === "OK" || r.etat === "COMPTABILISÉE" || r.etat === "REJETÉE" ? "" : ' style="color:#b00020;font-weight:600"';
     const actions = [];
-    if (s.statut === "en_attente") {
-      if (!comptable && modifiable(s)) actions.push(`<button data-edit="${esc(s.id)}">Modifier</button>`);
-      if (!comptable && !s.valide_client) actions.push(`<button data-okc="${esc(s.id)}" ${r === "OK" ? "" : "disabled"}>Valider (OUI)</button>`);
-      if (comptable) {
-        if (s.valide_client || !modifiable(s)) actions.push(`<button data-dev="${esc(s.id)}">Déverrouiller</button>`);
-        const besoinCat = typeDe(s.type_code).categorie_requise === 1 && !s.categorie;
-        if (besoinCat) actions.push(`<select data-catv="${esc(s.id)}"><option value="">Catégorie…</option>${plan}</select>`);
-        actions.push(`<button data-vali="${esc(s.id)}">Comptabiliser</button>`, `<button class="danger" data-rejc="${esc(s.id)}">Rejeter</button>`);
-      }
-    }
+    if (s.statut === "en_attente" && modifiable(s)) actions.push(`<button data-edit="${esc(s.id)}">Modifier</button>`);
+    if (s.statut === "en_attente" && !s.valide_client) actions.push(`<button data-okc="${esc(s.id)}" ${r.etat === "OK" ? "" : "disabled"}>Valider (OUI)</button>`);
     const traitement = (STATUT_LIB[s.statut] || s.statut) + (s.motif_rejet ? " : " + s.motif_rejet : "");
     return `<tr>
       <td>${ETAT.saisiesC.indexOf(s) + 1}</td><td>${dateFr(s.date_operation)}</td><td>${esc(libelleType(s.type_code))}</td>
       <td>${esc(s.mode || "")}</td><td>${esc(s.libelle)}</td><td>${esc(new Date(s.saisi_le).toLocaleString("fr-FR"))}</td>
       <td>${s.deverrouille ? "OUI" : ""}</td><td>${esc((ETAT.tiers.find((t) => t.id === s.tiers_id) || {}).nom || "")}</td>
       <td style="text-align:right">${F(s.montant)}</td><td>${esc(s.piece || "")}</td><td>${esc(s.justificatif || "")}</td><td>${esc(s.observation || "")}</td>
-      <td>${s.valide_client ? "OUI" : ""}</td><td${couleur}>${esc(r || "")}</td><td>${esc(traitement)}</td>
+      <td>${s.valide_client ? "OUI" : ""}</td><td${couleur}>${esc(r.etat)} — ${esc(r.raison)}</td><td>${esc(traitement)}</td>
       <td class="act">${actions.join(" ")}</td></tr>`;
   };
   const entetes = `<tr><th>N°</th><th>Date</th><th>Type</th><th>Mode</th><th>Libellé</th><th>Saisi le</th><th>Déverrouillé</th><th>Tiers</th><th>Montant (F)</th><th>N° de pièce</th><th>Justificatif</th><th>Observation</th><th>Valider</th><th>Résultat</th><th>Traitement</th><th>Action</th></tr>`;
-  const periode = comptable ? `<div class="grille" style="margin-bottom:8px">
-      <div><label>Période ouverte : du</label><input id="p-deb" type="date" value="${esc(p.saisie_debut || "")}"></div>
-      <div><label>au</label><input id="p-fin" type="date" value="${esc(p.saisie_fin || "")}"></div>
-      <div style="align-self:end"><button id="p-bouton">Enregistrer la période</button></div></div>` : "";
+  const periode = "";
 
   $("contenu").innerHTML = `
+    ${comptable ? `<p class="petit">Vous êtes le comptable de cette entreprise : la validation, la comptabilisation et la période se font dans COMPTABILITÉ (espace gestion).</p>` : ""}
     ${bloc("Soldes", `<div class="grille">
       <div><strong>Solde caisse actuel (F) :</strong> ${F(solde.caisse)}</div>
       <div><strong>Solde banque actuel (F) :</strong> ${F(solde.banque)}</div>
@@ -249,7 +212,7 @@ async function ecranCompta() {
       </form>
       <p id="c-aide" class="petit"></p><div id="c-msg"></div>`)}
     ${bloc("Feuille SAISIE", ETAT.saisiesC.length
-      ? `<div style="overflow-x:auto"><table>${entetes}${ETAT.saisiesC.map((s) => ligne(s)).join("")}</table></div>`
+      ? `<div style="overflow-x:auto"><table id="feuille">${entetes}${ETAT.saisiesC.map((s) => ligne(s)).join("")}</table></div>`
       : `<p class="petit">Aucune opération saisie pour l'instant.</p>`)}`;
 
   if (edition) {
@@ -261,23 +224,10 @@ async function ecranCompta() {
   $("c-tiers").onchange = majChampsC;
   $("formC").onsubmit = enregistrerC;
   if ($("c-annuler")) $("c-annuler").onclick = () => { ETAT.editId = null; ETAT.flash = null; dessiner(); };
-  if ($("p-bouton")) $("p-bouton").onclick = async () => {
-    const d = $("p-deb").value || null, f = $("p-fin").value || null;
-    return traiterSaisie(() => rpc("definir_periode_saisie", { eid: ETAT.ent.id, debut: d, fin: f }), "Période ouverte enregistrée.");
-  };
   majChampsC();
   document.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => { ETAT.editId = b.dataset.edit; dessiner(); });
   document.querySelectorAll("[data-okc]").forEach((b) => b.onclick = () => traiterSaisie(() => rpc("valider_ligne_client", { sid: b.dataset.okc }), "Ligne validée (OUI) : elle est figée."));
-  document.querySelectorAll("[data-dev]").forEach((b) => b.onclick = () => traiterSaisie(() => rpc("deverrouiller_saisie_client", { sid: b.dataset.dev }), "Ligne déverrouillée : le client peut la corriger."));
-  document.querySelectorAll("[data-vali]").forEach((b) => b.onclick = () => {
-    const sel = document.querySelector(`[data-catv="${b.dataset.vali}"]`);
-    return traiterSaisie(() => rpc("valider_saisie_client", { sid: b.dataset.vali, p_categorie: sel ? (sel.value || null) : null }), "Opération comptabilisée (journaux).");
-  });
-  document.querySelectorAll("[data-rejc]").forEach((b) => b.onclick = async () => {
-    const motif = prompt("Motif du rejet (obligatoire) :");
-    if (!motif || !motif.trim()) return;
-    return traiterSaisie(() => rpc("rejeter_saisie_client", { sid: b.dataset.rejc, motif: motif.trim() }), "Saisie rejetée.");
-  });
+  rendreTriable($("feuille"));
 }
 
 function majChampsC() {
@@ -360,13 +310,25 @@ async function ecranTiers() {
   };
 }
 
-// Onglet TYPES (feuille LISTES) : types d'opération et ce qu'ils demandent
-function ecranTypes() {
-  const lignes = ETAT.types.filter((t) => !t.est_od).map((t) => `<tr><td>${esc(t.libelle)}</td>
-      <td>${t.mode_requis === 1 ? "Obligatoire" : t.mode_requis === 0 ? "—" : "Facultatif"}</td>
-      <td>${t.tiers === 1 ? "Obligatoire" : t.tiers === 0 ? "Non" : "Facultatif"}</td></tr>`).join("");
-  $("contenu").innerHTML = bloc("Types d'opération", `<p class="petit">Choisissez le type qui ressemble le plus à l'opération.</p>
-    <div style="overflow-x:auto"><table><tr><th>Type d'opération</th><th>Mode (Espèces / Banque)</th><th>Tiers</th></tr>${lignes}</table></div>`);
+// Onglet PARAMÈTRES : réglages du module (lecture seule ici ; modifiés par le comptable dans COMPTABILITÉ, ou dans STOCK)
+async function ecranParametres() {
+  if (ETAT.module === "stock") {
+    $("contenu").innerHTML = bloc("Paramètres du stock", `<p>Les paramètres du stock (sites, familles, articles, règles) se modifient dans l'onglet PARAM de l'interface stock.</p>
+      <p><a class="bouton" href="stock.html?e=${encodeURIComponent(ETAT.ent.id)}&o=PARAM">Ouvrir les paramètres du stock</a></p>`);
+    return;
+  }
+  const p = ETAT.param || {};
+  const ligne = (nom, valeur) => `<tr><td>${esc(nom)}</td><td>${esc(valeur)}</td></tr>`;
+  $("contenu").innerHTML = bloc("Paramètres de la comptabilité", `
+    <p class="petit">Ces réglages sont fixés par le comptable. Vous les consultez ici ; le comptable les modifie dans COMPTABILITÉ (espace gestion).</p>
+    <table><tr><th>Réglage</th><th>Valeur</th></tr>
+      ${ligne("Saisie ouverte du", p.saisie_debut ? dateFr(p.saisie_debut) : "non définie")}
+      ${ligne("Saisie ouverte au", p.saisie_fin ? dateFr(p.saisie_fin) : "non définie")}
+      ${ligne("Compte de caisse", p.caisse || "57110000")}
+      ${ligne("Compte de banque", p.banque || "52110000")}
+      ${ligne("Compte du dirigeant", p.proprietaire || "46210000")}
+      ${ligne("Plafond des paiements en espèces (F)", F(p.plafond_especes ?? 250000))}
+    </table>`);
 }
 
 // Onglet AIDE (feuille AIDE)

@@ -213,3 +213,82 @@ export const STYLE = `
 export function injecterStyle() {
   const s = document.createElement("style"); s.textContent = STYLE; document.head.appendChild(s);
 }
+
+// ---- Saisie comptable : soldes, résultat et raison de chaque ligne (partagé saisie / comptabilité) ----
+export function calculerSaisies(saisies, types, plan, param) {
+  const typeDe = (c) => types.find((t) => t.code === c) || {};
+  const p = param || {};
+  const ouv = (n) => Number((plan.find((x) => x.numero_interne === n) || {}).solde_ouverture || 0);
+  const compte = { caisse: p.caisse || "57110000", banque: p.banque || "52110000", dirig: p.proprietaire || "46210000" };
+  const solde = { caisse: ouv(compte.caisse), banque: ouv(compte.banque), dirig: ouv(compte.dirig) };
+  const nomCle = { caisse: "Caisse", banque: "Banque" };
+  const effet = (s) => {
+    const m = Number(s.montant), c = s.mode === "Banque" ? "banque" : "caisse";
+    if (s.type_code === "RETB") return [{ cle: "banque", delta: -m }, { cle: "caisse", delta: m }];
+    if (s.type_code === "VERB") return [{ cle: "caisse", delta: -m }, { cle: "banque", delta: m }];
+    if (s.type_code === "REM") return [{ cle: c, delta: -m }, { cle: "dirig", delta: m }];
+    if (s.type_code === "VER") return [{ cle: c, delta: m }, { cle: "dirig", delta: -m }];
+    if (["DC", "REG", "SAL", "CNPS", "ITS", "AVA", "AUT"].includes(s.type_code)) return [{ cle: c, delta: -m }];
+    if (["VC", "ENC"].includes(s.type_code)) return [{ cle: c, delta: m }];
+    return [];
+  };
+  const ordre = saisies.slice().sort((a, b) => ((a.date_operation + a.saisi_le) > (b.date_operation + b.saisi_le) ? 1 : -1));
+  const res = {};
+  for (const s of ordre) {
+    const t = typeDe(s.type_code);
+    if (s.statut === "rejetee") { res[s.id] = { etat: "REJETÉE", raison: "Rejetée par le comptable" + (s.motif_rejet ? " : " + s.motif_rejet : "") }; continue; }
+    const manques = [];
+    if (!t.code) manques.push("type d'opération à choisir");
+    if (!(Number(s.montant) > 0)) manques.push("montant à renseigner");
+    if (t.mode_requis === 1 && !s.mode) manques.push("mode Espèces ou Banque obligatoire pour ce type");
+    if (t.tiers === 1 && !s.tiers_id) manques.push("tiers obligatoire pour ce type");
+    if (manques.length) { res[s.id] = { etat: "ERREUR", raison: "À compléter : " + manques.join(" ; ") }; continue; }
+    const eff = effet(s);
+    if (s.statut === "validee") {
+      eff.forEach((x) => (solde[x.cle] += x.delta));
+      res[s.id] = { etat: "COMPTABILISÉE", raison: "Enregistrée dans les journaux" };
+      continue;
+    }
+    const insuffisante = eff.find((x) => x.cle !== "dirig" && solde[x.cle] + x.delta < 0);
+    if (insuffisante) {
+      res[s.id] = { etat: "BLOQUÉ", raison: `${nomCle[insuffisante.cle]} insuffisante : solde disponible ${F(solde[insuffisante.cle])} F, sortie de ${F(-insuffisante.delta)} F` };
+      continue;
+    }
+    eff.forEach((x) => (solde[x.cle] += x.delta));
+    res[s.id] = { etat: "OK", raison: "Ligne correcte" };
+  }
+  return { res, solde };
+}
+
+// ---- Tri des tableaux : clic sur l'en-tête, sur toutes les colonnes ----
+export function rendreTriable(table) {
+  if (!table || !table.rows || table.rows.length < 2) return;
+  const entete = table.tHead ? table.tHead.rows[0] : table.rows[0];
+  const corps = () => Array.from(table.rows).filter((r) => r !== entete && !r.querySelector("td[colspan]"));
+  Array.from(entete.cells).forEach((th, i) => {
+    if (!th.textContent.trim()) return;
+    th.style.cursor = "pointer";
+    th.title = "Cliquer pour trier";
+    th.onclick = () => {
+      const asc = th.dataset.sens !== "asc";
+      Array.from(entete.cells).forEach((x) => delete x.dataset.sens);
+      th.dataset.sens = asc ? "asc" : "desc";
+      const cle = (r) => {
+        const t = (r.cells[i] ? r.cells[i].textContent : "").replace(/\u202f|\u00a0/g, " ").trim();
+        const nb = t.replace(/\s/g, "").replace(",", ".");
+        if (/^-?\d+(\.\d+)?$/.test(nb)) return { n: Number(nb) };
+        const d = t.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+        if (d) return { n: Date.parse(`${d[3]}-${d[2]}-${d[1]}`) };
+        return { s: t.toLowerCase() };
+      };
+      const lignes = corps();
+      lignes.sort((a, b) => {
+        const x = cle(a), y = cle(b);
+        const c = x.n !== undefined && y.n !== undefined ? x.n - y.n : (x.s ?? String(x.n)).localeCompare(y.s ?? String(y.n), "fr", { numeric: true });
+        return asc ? c : -c;
+      });
+      const tb = table.tBodies[0] || table;
+      lignes.forEach((r) => tb.appendChild(r));
+    };
+  });
+}
