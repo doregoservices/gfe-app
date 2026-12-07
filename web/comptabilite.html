@@ -14,7 +14,7 @@
 <main id="principal"><p class="petit">Chargement…</p></main>
 <script type="module">
 import * as C from "./assets/stock-core.js";
-const { sb, $, esc, F, rpc, lireTout, injecterStyle, formulaireConnexion, calculerSaisies, rendreTriable } = C;
+const { sb, $, esc, F, rpc, lireTout, injecterStyle, formulaireConnexion, calculerSaisies, rendreTriable, compteDirigeant } = C;
 injecterStyle();
 
 const ETAT = { ent: null, role: null, corr: null, onglet: "ops", journal: "VT", ops: [], types: [], plan: [], tiers: [], mods: [], saisies: [], param: {} };
@@ -70,13 +70,13 @@ async function charger() {
 
 function onglets() {
   const liste = ETAT.comptaActif
-    ? [["ops", "Opérations"], ["saisies", "Saisies du client"], ["jrn", "Journaux"], ["bal", "Balance"], ["tiers", "Tiers"], ["param", "Paramètres"], ["plan", "Plan et modules"]]
+    ? [["ops", "Opérations"], ["saisies", "Saisies du client"], ["dir", "Compte dirigeant"], ["jrn", "Journaux"], ["bal", "Balance"], ["tiers", "Tiers"], ["param", "Paramètres"], ["plan", "Plan et modules"]]
     : [["plan", "Plan et modules"]];
   return `<nav class="onglets">${liste.map(([k, l]) => `<button data-o="${k}" class="${ETAT.onglet === k ? "actif" : ""}">${l}</button>`).join("")}</nav>`;
 }
 
 function dessiner() {
-  const corps = { ops: vueOps, saisies: vueSaisies, jrn: vueJournaux, bal: vueBalance, tiers: vueTiers, param: vueParam, plan: vuePlan }[ETAT.onglet]();
+  const corps = { ops: vueOps, saisies: vueSaisies, dir: vueDirigeant, jrn: vueJournaux, bal: vueBalance, tiers: vueTiers, param: vueParam, plan: vuePlan }[ETAT.onglet]();
   const message = ETAT.flash ? `<div class="msg ${ETAT.flash.startsWith("ERREUR") ? "ko" : "ok"}">${esc(ETAT.flash)}</div>` : "";
   ETAT.flash = null;
   $("principal").innerHTML = onglets() + message + `<section class="bloc">${corps}</section>`;
@@ -85,7 +85,9 @@ function dessiner() {
   const f = $("formTiers"); if (f) f.onsubmit = ajouterTiers;
   const pi = $("initPlan"); if (pi) pi.onclick = initialiserPlan;
   const em = $("enregistrerModules"); if (em) em.onclick = enregistrerModulesEnt;
-  if (ETAT.onglet === "ops" || ETAT.onglet === "saisies") rendreTriable(document.querySelector(ETAT.onglet === "ops" ? "#tabOps" : "#tabSaisies"));
+  const tri = { ops: "#tabOps", saisies: "#tabSaisies", dir: "#tabDir" }[ETAT.onglet];
+  if (tri) rendreTriable(document.querySelector(tri));
+  const sv = $("saveSoldes"); if (sv) sv.onclick = enregistrerSoldes;
   if (ETAT.onglet === "saisies") brancherSaisies();
   if (ETAT.onglet === "param") { const f = $("formParam"); if (f) f.onsubmit = enregistrerParam; }
   if (ETAT.onglet === "jrn") dessinerJournal();
@@ -223,8 +225,7 @@ function vuePlan() {
   const estChef = ETAT.role === "chef_comptable" || ETAT.role === "chef_cabinet";
   const etatComptabilite = mod("comptabilite") && mod("comptabilite").actif;
   return `<h2>Plan de comptes et modules</h2>
-    <p>Plan de comptes : ${ETAT.plan.length} comptes.
-      ${vide ? '<button id="initPlan">Charger le plan du cabinet</button>' : ""}</p>
+    ${blocPlan()}
     <h3>Modules de ${esc(ETAT.ent.nom)}</h3>
     ${estChef ? `
       ${[["stock", "Stock"], ["comptabilite", "Comptabilité"], ["rh_paie", "Paie et RH"]].map(([m, l]) => `<label style="display:block;margin:4px 0"><input type="checkbox" class="em_mod" value="${m}" ${mod(m) && mod(m).actif ? "checked" : ""}> ${l}</label>`).join("")}
@@ -323,6 +324,46 @@ async function enregistrerParam(ev) {
   await charger(); ETAT.onglet = "param";
 }
 
+
+// ---- Plan comptable (feuille PLAN) : solde d'ouverture en + (débit) ou − (crédit), colonne E de la feuille ----
+function blocPlan() {
+  if (!ETAT.plan.length) return `<p>Plan de comptes : aucun compte. <button id="initPlan">Charger le plan du cabinet</button></p>`;
+  const lignes = ETAT.plan.map((p) => `<tr><td>${esc(p.numero_affiche)}</td><td>${esc(p.libelle)}</td><td>${esc(p.classe || "")}</td><td>${esc(p.nature || "")}</td>
+      <td><input type="number" step="1" class="solde-ouv" data-num="${esc(p.numero_interne)}" data-orig="${Number(p.solde_ouverture || 0)}" value="${Number(p.solde_ouverture || 0)}" style="width:150px;text-align:right"></td></tr>`).join("");
+  return `<h3>Plan de comptes (${ETAT.plan.length} comptes)</h3>
+    <p class="petit">Solde d'ouverture : positif = débit (+), négatif = crédit (−). Il alimente la Balance et les soldes de caisse et de banque de la saisie.</p>
+    <div style="overflow-x:auto"><table id="tabPlan"><thead><tr><th>Numéro</th><th>Libellé</th><th>Classe</th><th>Nature</th><th>Solde d'ouverture (F)</th></tr></thead><tbody>${lignes}</tbody></table></div>
+    <p><button id="saveSoldes" class="principal">Enregistrer les soldes d'ouverture</button></p>`;
+}
+
+async function enregistrerSoldes() {
+  const modifies = Array.from(document.querySelectorAll("input.solde-ouv")).filter((i) => Number(i.value || 0) !== Number(i.dataset.orig));
+  try {
+    for (const i of modifies) {
+      const { error } = await sb.from("plan_comptes").update({ solde_ouverture: Number(i.value || 0) }).eq("entreprise_id", ETAT.ent.id).eq("numero_interne", i.dataset.num);
+      if (error) throw new Error(error.message);
+    }
+    ETAT.flash = modifies.length ? `${modifies.length} solde(s) d'ouverture enregistré(s).` : "Aucun changement.";
+  } catch (err) { ETAT.flash = "ERREUR : " + err.message; }
+  await charger(); ETAT.onglet = "plan";
+}
+
+// ---- Compte du dirigeant (feuille COMPTE_DIRIGEANT) ----
+function vueDirigeant() {
+  const { res } = calculerSaisies(ETAT.saisies, ETAT.types, ETAT.plan, ETAT.param);
+  const { lignes, solde, exclues } = compteDirigeant(ETAT.saisies, res);
+  const nature = { REM: "Remise de fonds au dirigeant", VER: "Versement du dirigeant" };
+  const corps = lignes.map((d, i) => `<tr><td>${i + 1}</td><td>${esc(d.s.date_operation)}</td><td>${esc(d.s.libelle)}</td><td>${esc(nature[d.s.type_code])}</td>
+      <td>${esc(d.s.mode || "")}</td><td style="text-align:right">${F(d.s.montant)}</td><td style="text-align:right">${F(d.effet)}</td>
+      <td style="text-align:right">${F(d.cumul)}</td><td style="text-align:right">${d.s.type_code === "VER" ? F(d.restitution) : ""}</td>
+      <td style="text-align:right">${d.s.type_code === "VER" ? F(d.apport) : ""}</td></tr>`).join("");
+  return `<h2>Compte du dirigeant</h2>
+    <p><strong>Solde du dirigeant à ce jour : ${F(solde)} F</strong> (+ : il doit à l'entreprise ; − : l'entreprise lui doit)</p>
+    <p class="petit">Remises et versements saisis par le client dans SAISIE, uniquement les lignes retenues (résultat OK ou comptabilisée). Cet écran n'écrit rien dans les journaux.
+      ${exclues.length ? `${exclues.length} ligne(s) non retenue(s) (bloquée ou en erreur) : elles n'entrent pas dans le compte.` : ""}</p>
+    <div style="overflow-x:auto"><table id="tabDir"><thead><tr><th>N°</th><th>Date</th><th>Libellé</th><th>Nature</th><th>Mode</th><th>Montant (F)</th><th>Effet sur le solde (+ = il doit)</th><th>Solde cumulé</th><th>Dont restitution</th><th>Dont apport automatique</th></tr></thead>
+    <tbody>${corps || '<tr><td colspan="10">Aucune remise ni versement retenu.</td></tr>'}</tbody></table></div>`;
+}
 
 demarrer();
 </script>
