@@ -87,7 +87,7 @@ function dessiner() {
   const em = $("enregistrerModules"); if (em) em.onclick = enregistrerModulesEnt;
   const tri = { ops: "#tabOps", saisies: "#tabSaisies", dir: "#tabDir" }[ETAT.onglet];
   if (tri) rendreTriable(document.querySelector(tri));
-  const sv = $("saveSoldes"); if (sv) sv.onclick = enregistrerSoldes;
+  if (ETAT.onglet === "plan") brancherPlan();
   if (ETAT.onglet === "saisies") brancherSaisies();
   if (ETAT.onglet === "param") { const f = $("formParam"); if (f) f.onsubmit = enregistrerParam; }
   if (ETAT.onglet === "jrn") dessinerJournal();
@@ -325,26 +325,78 @@ async function enregistrerParam(ev) {
 }
 
 
-// ---- Plan comptable (feuille PLAN) : solde d'ouverture en + (débit) ou − (crédit), colonne E de la feuille ----
+// ---- Plan comptable (feuille PLAN) : recherche, modification, création de comptes ----
+// Le numéro interne (8 chiffres) ne change pas : il sert de clé aux journaux. Le solde d'ouverture : + débit, − crédit.
 function blocPlan() {
   if (!ETAT.plan.length) return `<p>Plan de comptes : aucun compte. <button id="initPlan">Charger le plan du cabinet</button></p>`;
-  const lignes = ETAT.plan.map((p) => `<tr><td>${esc(p.numero_affiche)}</td><td>${esc(p.libelle)}</td><td>${esc(p.classe || "")}</td><td>${esc(p.nature || "")}</td>
-      <td><input type="number" step="1" class="solde-ouv" data-num="${esc(p.numero_interne)}" data-orig="${Number(p.solde_ouverture || 0)}" value="${Number(p.solde_ouverture || 0)}" style="width:150px;text-align:right"></td></tr>`).join("");
+  const natures = [...new Set(ETAT.plan.map((p) => p.nature).filter(Boolean))].sort();
+  const lignes = ETAT.plan.map((p) => `<tr data-recherche="${esc((p.numero_affiche + " " + p.numero_interne + " " + p.libelle).toLowerCase())}">
+      <td>${esc(p.numero_affiche)}<br><span class="petit">${esc(p.numero_interne)}</span></td>
+      <td><input class="plan-lib" data-num="${esc(p.numero_interne)}" data-orig="${esc(p.libelle)}" value="${esc(p.libelle)}" style="width:100%;min-width:220px"></td>
+      <td>${esc(p.classe || "")}</td>
+      <td><input class="plan-nat" list="natures" data-num="${esc(p.numero_interne)}" data-orig="${esc(p.nature || "")}" value="${esc(p.nature || "")}" style="width:140px"></td>
+      <td><input type="number" step="1" class="solde-ouv" data-num="${esc(p.numero_interne)}" data-orig="${Number(p.solde_ouverture || 0)}" value="${Number(p.solde_ouverture || 0)}" style="width:140px;text-align:right"></td></tr>`).join("");
   return `<h3>Plan de comptes (${ETAT.plan.length} comptes)</h3>
-    <p class="petit">Solde d'ouverture : positif = débit (+), négatif = crédit (−). Il alimente la Balance et les soldes de caisse et de banque de la saisie.</p>
+    <p><input id="recherchePlan" type="search" placeholder="Rechercher un compte (numéro ou libellé)" style="width:100%;max-width:420px"></p>
+    <datalist id="natures">${natures.map((n) => `<option value="${esc(n)}">`).join("")}</datalist>
+    <p class="petit">Solde d'ouverture : positif = débit (+), négatif = crédit (−). Il alimente la Balance, les soldes de caisse et de banque de la saisie, et le compte du dirigeant.</p>
     <div style="overflow-x:auto"><table id="tabPlan"><thead><tr><th>Numéro</th><th>Libellé</th><th>Classe</th><th>Nature</th><th>Solde d'ouverture (F)</th></tr></thead><tbody>${lignes}</tbody></table></div>
-    <p><button id="saveSoldes" class="principal">Enregistrer les soldes d'ouverture</button></p>`;
+    <p><button id="savePlan" class="principal">Enregistrer les modifications du plan</button></p>
+    <h3>Créer un compte</h3>
+    <form id="formCompte" class="grille">
+      <div><label>Numéro interne (8 chiffres)</label><input id="cp-num" required pattern="[0-9]{8}" placeholder="ex. 70600000"></div>
+      <div><label>Longueur affichée</label><select id="cp-long"><option value="6">6</option><option value="7">7</option><option value="8">8</option></select></div>
+      <div><label>Libellé</label><input id="cp-lib" required></div>
+      <div><label>Nature</label><input id="cp-nat" list="natures"></div>
+      <div><label>Solde d'ouverture (F)</label><input id="cp-solde" type="number" step="1" value="0"></div>
+      <div style="align-self:end"><button class="principal" type="submit">Créer le compte</button></div>
+    </form><p id="cp-msg" class="petit"></p>`;
 }
 
-async function enregistrerSoldes() {
-  const modifies = Array.from(document.querySelectorAll("input.solde-ouv")).filter((i) => Number(i.value || 0) !== Number(i.dataset.orig));
+function brancherPlan() {
+  const rech = $("recherchePlan");
+  if (rech) rech.oninput = () => {
+    const q = rech.value.trim().toLowerCase();
+    document.querySelectorAll("#tabPlan tbody tr").forEach((tr) => tr.style.display = !q || tr.dataset.recherche.includes(q) ? "" : "none");
+  };
+  const sp = $("savePlan"); if (sp) sp.onclick = enregistrerPlan;
+  const fc = $("formCompte"); if (fc) fc.onsubmit = creerCompte;
+}
+
+async function enregistrerPlan() {
+  const lignes = Array.from(document.querySelectorAll("#tabPlan tbody tr"));
+  const modifies = new Map();
+  for (const tr of lignes) {
+    const lib = tr.querySelector(".plan-lib"), nat = tr.querySelector(".plan-nat"), solde = tr.querySelector(".solde-ouv");
+    const num = lib.dataset.num;
+    const change = {};
+    if (lib.value.trim() !== lib.dataset.orig) { if (!lib.value.trim()) { ETAT.flash = "ERREUR : un compte doit avoir un libellé."; await charger(); ETAT.onglet = "plan"; return; } change.libelle = lib.value.trim(); }
+    if (nat.value.trim() !== nat.dataset.orig) change.nature = nat.value.trim() || null;
+    if (Number(solde.value || 0) !== Number(solde.dataset.orig)) change.solde_ouverture = Number(solde.value || 0);
+    if (Object.keys(change).length) modifies.set(num, change);
+  }
   try {
-    for (const i of modifies) {
-      const { error } = await sb.from("plan_comptes").update({ solde_ouverture: Number(i.value || 0) }).eq("entreprise_id", ETAT.ent.id).eq("numero_interne", i.dataset.num);
+    for (const [num, change] of modifies) {
+      const { error } = await sb.from("plan_comptes").update(change).eq("entreprise_id", ETAT.ent.id).eq("numero_interne", num);
       if (error) throw new Error(error.message);
     }
-    ETAT.flash = modifies.length ? `${modifies.length} solde(s) d'ouverture enregistré(s).` : "Aucun changement.";
+    ETAT.flash = modifies.size ? `${modifies.size} compte(s) modifié(s).` : "Aucun changement.";
   } catch (err) { ETAT.flash = "ERREUR : " + err.message; }
+  await charger(); ETAT.onglet = "plan";
+}
+
+async function creerCompte(ev) {
+  ev.preventDefault();
+  const num = $("cp-num").value.trim(), long = Number($("cp-long").value);
+  if (!/^[0-9]{8}$/.test(num)) { $("cp-msg").innerHTML = '<span class="ko">Le numéro interne doit comporter 8 chiffres.</span>'; return; }
+  if (ETAT.plan.some((p) => p.numero_interne === num)) { $("cp-msg").innerHTML = '<span class="ko">Ce numéro existe déjà dans le plan.</span>'; return; }
+  const ligne = {
+    entreprise_id: ETAT.ent.id, numero_interne: num, numero_affiche: num.slice(0, long), libelle: $("cp-lib").value.trim(),
+    classe: num.slice(0, 1), nature: $("cp-nat").value.trim() || null, solde_ouverture: Number($("cp-solde").value || 0),
+  };
+  const { error } = await sb.from("plan_comptes").insert(ligne);
+  if (error) { $("cp-msg").innerHTML = `<span class="ko">Création refusée : ${esc(error.message)}</span>`; return; }
+  ETAT.flash = `Compte ${ligne.numero_affiche} créé.`;
   await charger(); ETAT.onglet = "plan";
 }
 
